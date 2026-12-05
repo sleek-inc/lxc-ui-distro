@@ -1,0 +1,33 @@
+#cloud-config
+# Install answers for the Arch LXC UI distro. Put this file on the stick's
+# CIDATA partition as "user-data", or pass it as cloud-init user-data on a VM.
+# Every value below is an example. Fields you leave out are asked at the
+# console only when there is no answers file at all; with this file present
+# the install is unattended, so a missing required field stops it.
+lxcui:
+  console:
+    hostname: lxc.example.com     # in a Cloudflare zone, no DNS record yet
+    admin_email: ops@example.com
+    cloudflare_token: "cfut_..."  # used once at first boot, then wiped
+  hostname: lab01                 # machine name, one DNS label
+  admin:
+    user: ops                     # wheel, passwordless sudo, keys only
+    ssh_authorized_keys:          # one or more, ssh-mldsa44-ed25519 only
+      - "ssh-mldsa44-ed25519 AAAA... ops@laptop"
+  tailscale:
+    auth_key: "tskey-auth-..."    # tagged, not ephemeral
+  disk: auto                      # or /dev/disk/by-id/..., needed with 2+ disks
+  luks_passphrase: prompt         # or a value; prompt is the default
+  # unlock:
+  #   tpm_pin: prompt             # optional, only used when a TPM is found
+  network:
+    mode: dhcp                    # or static, with address, gateway, dns
+  timezone: UTC
+  updates:                        # optional; every switch is off by default
+    arch: off
+    tailscale: off
+    cloudflared: off
+    lxc_ui: off
+    distro: off
+    window: "Sun 03:00"
+    reboot: never                 # or tpm-only
