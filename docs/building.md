@@ -67,7 +67,7 @@ packages should come from the build machine instead.
 | ML-DSA kernel | Script written; build time not measured. The installer installs Arch's stock `linux` until then. |
 | LXC UI v0.3.0 | Released 2026-12-05 and live on https://sleek-inc.github.io/lxc-ui/. The installer fetches the newest release (never older than v0.3.0; `-lxc-ui v0.3.0` pins one). Verified from a home connection with the hybrid-only client on 2026-12-05: both signatures, the release line, every asset for amd64 and arm64, and the 13 kit files (`LXCUI_LIVE_NET=1 go test -run TestLive ./internal/release`). |
 | Distro tools auto-update | The switch exists; signed distro tool releases are not published yet, so it reports and skips. |
-| ISO signing | Add `LXCUI_RELEASE_SIGNING_KEY` to this repository's secrets. |
+| ISO signing | The ISO's SHA256SUMS is signed with the same key pair as LXC UI releases (fingerprint e19ac144155558a3adb329faaf2143ae), as an environment secret: see "Signing key" below. |
 
 ## Choices made while building
 
@@ -86,3 +86,25 @@ These follow the design; each is easy to change.
 - **Mirror ranking.** Mirrors are ranked by the measured time of the probe
   request, since archlinux.org's mirror scores are only on a classical host.
 - **Incus pool.** LXC UI's preseed with the btrfs driver instead of dir.
+
+## Signing key
+
+The monthly ISO workflow signs `SHA256SUMS` with LXC UI's release key pair
+(ML-DSA-87 + Ed25519), through LXC UI's own `releasetool sign`, which refuses
+any key other than the one built into lxc-uictl. The secret holds the key in
+its text form, `lxc-ui-release-key-v1 <base64 of both 32-byte seeds>`, and
+lives in an `iso` environment limited to `main`:
+
+```sh
+gh api -X PUT repos/sleek-inc/lxc-ui-distro/environments/iso \
+  -F 'deployment_branch_policy[protected_branches]=false' \
+  -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api -X POST repos/sleek-inc/lxc-ui-distro/environments/iso/deployment-branch-policies \
+  -f name=main -f type=branch
+gh secret set LXCUI_RELEASE_SIGNING_KEY --env iso -R sleek-inc/lxc-ui-distro \
+  <~/.config/lxc-ui-release/signing-key
+```
+
+Then move the key file to offline backup. A new key pair is made with
+`go run ./internal/release/releasetool keygen DIR` in the lxc-ui repository,
+following its key rotation rules.
