@@ -154,6 +154,7 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 	cidata := fs.String("cidata", answers.CIDATAMount, "mounted CIDATA filesystem")
 	tty := fs.String("tty", "/dev/tty", "terminal for questions and the erase confirmation")
 	target := fs.String("target", "/mnt", "where the new system is mounted while it is built")
+	lxcuiTag := fs.String("lxc-ui", "latest", "LXC UI release to install: latest, or a tag such as v0.3.0 (never older than v0.3.0)")
 	copyTo := fs.String("copy-to", "", "also write all output here, such as the serial console; skipped if it cannot be opened")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -189,10 +190,12 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "install: %v\n", err)
 		return 1
 	}
-	tag, err := rc.Latest(ctx)
-	if err != nil {
-		fmt.Fprintf(stderr, "install: LXC UI release: %v\n", err)
-		return 1
+	tag := *lxcuiTag
+	if tag == "latest" {
+		if tag, err = rc.Latest(ctx); err != nil {
+			fmt.Fprintf(stderr, "install: LXC UI release: %v\n", err)
+			return 1
+		}
 	}
 	rel, err := rc.Fetch(ctx, tag, goArch())
 	if err != nil {

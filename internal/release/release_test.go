@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sort"
 	"strings"
 	"testing"
@@ -241,5 +242,33 @@ func TestEmbeddedKeysFingerprint(t *testing.T) {
 	h := sha256.Sum256(append(k.MLDSA.Bytes(), k.Ed25519...))
 	if got := hex.EncodeToString(h[:16]); got != "e19ac144155558a3adb329faaf2143ae" {
 		t.Fatalf("fingerprint %s", got)
+	}
+}
+
+// TestLive fetches the newest release from the real site with the embedded
+// keys and verifies everything the installer would. It needs the internet.
+func TestLive(t *testing.T) {
+	if os.Getenv("LXCUI_LIVE_NET") == "" {
+		t.Skip("set LXCUI_LIVE_NET=1 to verify the live release site")
+	}
+	c, err := NewClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	tag, err := c.Latest(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, arch := range []string{"amd64", "arm64"} {
+		r, err := c.Fetch(ctx, tag, arch)
+		if err != nil {
+			t.Fatalf("%s %s: %v", tag, arch, err)
+		}
+		kit, err := r.Kit()
+		if err != nil {
+			t.Fatalf("%s kit: %v", tag, err)
+		}
+		t.Logf("%s %s: verified, %d kit files, %d manifest lines", tag, arch, len(kit), len(r.Sums))
 	}
 }

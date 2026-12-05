@@ -65,7 +65,7 @@ packages should come from the build machine instead.
 |---|---|
 | End-to-end ISO build and VM install | Needs the build machine. The archiso profile, the CIDATA append (xorriso replay) and the initramfs SSH hook are the parts most likely to need fixes. |
 | ML-DSA kernel | Script written; build time not measured. The installer installs Arch's stock `linux` until then. |
-| LXC UI v0.3.0 | Signed releases on GitHub Pages, hybrid-only TLS clients and the PQ tunnel config come from sleek-inc/lxc-ui PR 12. Until v0.3.0 is tagged and Pages is on, the release download fails closed, and so does the install. |
+| LXC UI v0.3.0 | Released 2026-12-05 and live on https://sleek-inc.github.io/lxc-ui/. The installer fetches the newest release (never older than v0.3.0; `-lxc-ui v0.3.0` pins one). Verified from a home connection with the hybrid-only client on 2026-12-05: both signatures, the release line, every asset for amd64 and arm64, and the 13 kit files (`LXCUI_LIVE_NET=1 go test -run TestLive ./internal/release`). |
 | Distro tools auto-update | The switch exists; signed distro tool releases are not published yet, so it reports and skips. |
 | ISO signing | Add `LXCUI_RELEASE_SIGNING_KEY` to this repository's secrets. |
 
