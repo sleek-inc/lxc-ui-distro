@@ -47,3 +47,18 @@ func TestCheck(t *testing.T) {
 		t.Fatalf("%+v", f)
 	}
 }
+
+func TestGODEBUGRefused(t *testing.T) {
+	root := t.TempDir()
+	_ = sysconf.Write(root)
+	r := &run.Recorder{Outputs: map[string]string{
+		"sshd -T": sshdT,
+		"systemctl show --property=Environment incus.service lxc-ui.service cloudflared-lxc-ui.service tailscaled.service": "Environment=GODEBUG=tlsmlkem=0\n",
+	}}
+	for _, f := range Failed(Check(context.Background(), r, root)) {
+		if f.Name == "go tls" {
+			return
+		}
+	}
+	t.Fatal("tlsmlkem=0 not caught")
+}

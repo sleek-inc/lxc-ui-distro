@@ -14,10 +14,13 @@ import (
 
 // Minimums are the oldest acceptable versions. Tailscale 1.106 is the first
 // with the ML-KEM-768 hybrid WireGuard handshake; OpenSSH 10.6p2 enables
-// ssh-mldsa44-ed25519 and supports it for CA keys.
+// ssh-mldsa44-ed25519 and supports it for CA keys; LXC UI v0.3.0 talks to
+// the Incus API only over hybrid ML-KEM TLS, which Incus 6.0 builds (Go
+// 1.22/1.23 with tlsmlkem=0) cannot negotiate, so Incus must be 7.0 or newer.
 var Minimums = map[string]string{
 	"tailscale": "1.106",
 	"openssh":   "10.6p2",
+	"incus":     "7.0",
 }
 
 // Run runs a command and returns its standard output.
@@ -43,7 +46,7 @@ func Check(ctx context.Context, run Run, config string) error {
 		return fmt.Errorf("refreshing package databases: %w", err)
 	}
 	var problems []string
-	for _, name := range []string{"openssh", "tailscale"} {
+	for _, name := range []string{"openssh", "tailscale", "incus"} {
 		out, err := run(ctx, "pacman", "--config", config, "-Si", name)
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("%s is not in the repositories: %v", name, err))

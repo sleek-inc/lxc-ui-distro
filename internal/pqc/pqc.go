@@ -55,6 +55,18 @@ func Check(ctx context.Context, r run.Runner, root string) []Result {
 	}
 
 	add("tunnel", tunnelConfig(filepath.Join(root, "etc/cloudflared/config.yml")))
+
+	// LXC UI reaches Incus only over hybrid ML-KEM TLS. Go switches ML-KEM
+	// off with GODEBUG=tlsmlkem=0; no unit the system runs may set it.
+	env, err := r.Run(ctx, run.Cmd{Name: "systemctl", Args: []string{"show", "--property=Environment", "incus.service", "lxc-ui.service", "cloudflared-lxc-ui.service", "tailscaled.service"}, Quiet: true})
+	switch {
+	case err != nil:
+		add("go tls", err)
+	case strings.Contains(string(env), "tlsmlkem=0"):
+		add("go tls", fmt.Errorf("a service sets GODEBUG=tlsmlkem=0, which turns off ML-KEM in Go programs"))
+	default:
+		add("go tls", nil)
+	}
 	return out
 }
 

@@ -174,7 +174,7 @@ func online(ctx context.Context, set *answers.Set, env Env, r *Report) {
 	} else if err := env.Packages(ctx); err != nil {
 		r.fail("packages", answers.Problem{Msg: err.Error()})
 	} else {
-		r.ok("packages", "tailscale 1.106 or newer, openssh 10.6p2 or newer on the mirrors")
+		r.ok("packages", "tailscale 1.106+, openssh 10.6p2+ and incus 7.0+ on the mirrors")
 	}
 
 	if env.Tunnel == nil {
