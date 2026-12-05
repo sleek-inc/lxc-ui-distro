@@ -21,6 +21,7 @@ if [[ "${1:-}" == "--docker" ]]; then
 		archlinux:latest bash -c '
 			set -euo pipefail
 			pacman -Syu --noconfirm --needed archiso go git dosfstools mtools libisoburn >/dev/null
+			git config --global --add safe.directory "*"
 			cp -a /src /build && cd /build
 			scripts/build-iso.sh /out'
 fi
@@ -40,7 +41,7 @@ label="LXCUI_$(date --date="@${SOURCE_DATE_EPOCH}" +%Y%m)"
 
 # The profile, with the freshly built installer in it.
 cp -a "${here}/iso" "${work}/profile"
-(cd "${here}" && CGO_ENABLED=0 go build -trimpath \
+(cd "${here}" && CGO_ENABLED=0 go build -trimpath -buildvcs=false \
 	-ldflags "-s -w -X main.version=${version} -X main.isoLabel=${label}" \
 	-o "${work}/profile/airootfs/usr/local/bin/lxcui-install" ./cmd/lxcui-install)
 for name in lxcui-validate lxcui-mirrors lxcui-pqc; do
