@@ -63,11 +63,12 @@ packages should come from the build machine instead.
 
 | Item | State |
 |---|---|
-| End-to-end ISO build and VM install | Needs the build machine. The archiso profile, the CIDATA append (xorriso replay) and the initramfs SSH hook are the parts most likely to need fixes. |
+| ISO build | Works in CI: run 47566939038 on 2026-12-05 built lxcui-2026.12.05-x86_64.iso (1.03 GB) with a 32 MiB CIDATA FAT partition, and signed SHA256SUMS (both signatures checked again with OpenSSL 3.5.5). |
+| VM install | Not run yet; needs a machine with KVM. The initramfs SSH hook is the part most likely to need fixes. |
 | ML-DSA kernel | Script written; build time not measured. The installer installs Arch's stock `linux` until then. |
 | LXC UI v0.3.0 | Released 2026-12-05 and live on https://sleek-inc.github.io/lxc-ui/. The installer fetches the newest release (never older than v0.3.0; `-lxc-ui v0.3.0` pins one). Verified from a home connection with the hybrid-only client on 2026-12-05: both signatures, the release line, every asset for amd64 and arm64, and the 13 kit files (`LXCUI_LIVE_NET=1 go test -run TestLive ./internal/release`). |
 | Distro tools auto-update | The switch exists; signed distro tool releases are not published yet, so it reports and skips. |
-| ISO signing | The ISO's SHA256SUMS is signed with the same key pair as LXC UI releases (fingerprint e19ac144155558a3adb329faaf2143ae), as an environment secret: see "Signing key" below. |
+| ISO signing | Set up 2026-12-05: the `iso` environment (main only) holds LXCUI_RELEASE_SIGNING_KEY, the LXC UI release key pair (fingerprint e19ac144155558a3adb329faaf2143ae). |
 
 ## Choices made while building
 
