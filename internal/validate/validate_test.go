@@ -173,9 +173,11 @@ func TestHardwarePaths(t *testing.T) {
 
 func TestProbeFailuresStop(t *testing.T) {
 	cases := map[string]func(*Env){
-		"udp":      func(e *Env) { e.Tunnel = func(context.Context) error { return errors.New("timeout") } },
-		"mirrors":  func(e *Env) { e.Mirrors = func(context.Context) (int, error) { return 0, nil } },
-		"token":    func(e *Env) { e.Cloudflare = func(context.Context, string, string) []error { return []error{errors.New("refused")} } },
+		"udp":     func(e *Env) { e.Tunnel = func(context.Context) error { return errors.New("timeout") } },
+		"mirrors": func(e *Env) { e.Mirrors = func(context.Context) (int, error) { return 0, nil } },
+		"token": func(e *Env) {
+			e.Cloudflare = func(context.Context, string, string) []error { return []error{errors.New("refused")} }
+		},
 		"packages": func(e *Env) { e.Packages = func(context.Context) error { return errors.New("tailscale 1.104") } },
 		"disk":     func(e *Env) { e.Disk = func(string, bool) (string, error) { return "", errors.New("2 disks qualify") } },
 		"unwired":  func(e *Env) { e.Tunnel = nil },

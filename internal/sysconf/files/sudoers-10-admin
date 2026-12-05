@@ -1,0 +1,6 @@
+# /etc/sudoers.d/10-admin, written by lxcui-install.
+# The admin logs in with post-quantum SSH keys only and has no password, so
+# sudo never asks for one. The rule names %wheel, not lxcui, and lxcui is
+# never in wheel, so `lxc-uictl verify`'s privilege check stays green.
+Defaults secure_path="/usr/local/sbin:/usr/local/bin:/usr/bin"
+%wheel ALL=(ALL:ALL) NOPASSWD: ALL

@@ -28,6 +28,7 @@ type command struct {
 
 var commands = []command{
 	{"answers", "read the answers from every source and report where each came from", runAnswers},
+	{"mirrors", "probe the Arch mirrors and write a mirrorlist of hybrid post-quantum ones", runMirrors},
 	{"version", "print the version", func([]string, io.Writer, io.Writer) int { fmt.Println(version); return 0 }},
 }
 
