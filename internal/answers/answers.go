@@ -61,6 +61,20 @@ func (u Updates) Any() bool {
 	return u.Arch || u.Tailscale || u.Cloudflared || u.LXCUI || u.Distro
 }
 
+// Enabled names the switches that are on.
+func (u Updates) Enabled() []string {
+	var out []string
+	for _, s := range []struct {
+		on   bool
+		name string
+	}{{u.Arch, "arch"}, {u.Tailscale, "tailscale"}, {u.Cloudflared, "cloudflared"}, {u.LXCUI, "lxc_ui"}, {u.Distro, "distro"}} {
+		if s.on {
+			out = append(out, s.name)
+		}
+	}
+	return out
+}
+
 // Answers is the typed result. Build it with Set.Answers after Resolve
 // and validation.
 type Answers struct {
