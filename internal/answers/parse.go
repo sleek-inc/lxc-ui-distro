@@ -148,6 +148,10 @@ func (d *Doc) walk(prefix string, m *yaml.Node, add func(string, int, string, ..
 			continue
 		}
 		f, ok := fieldByPath[path]
+		if !ok && passwordKeys[k.Value] {
+			add(path, k.Line, "passwords are not accepted: the admin logs in with SSH keys only and has passwordless sudo")
+			continue
+		}
 		if !ok {
 			add(path, k.Line, "unknown key%s", suggest(path))
 			continue
@@ -182,6 +186,11 @@ func (d *Doc) walk(prefix string, m *yaml.Node, add func(string, int, string, ..
 		}
 		d.Nodes[path] = v
 	}
+}
+
+// passwordKeys get their own message: there is no admin password to set.
+var passwordKeys = map[string]bool{
+	"password": true, "password_hash": true, "passwd": true, "hashed_passwd": true, "plain_text_passwd": true,
 }
 
 // suggest names known keys that start like path, for a hint on typos.
