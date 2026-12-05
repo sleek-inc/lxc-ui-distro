@@ -28,6 +28,10 @@ type command struct {
 
 var commands = []command{
 	{"answers", "read the answers from every source and report where each came from", runAnswers},
+	{"validate", "check every answer and the machine; writes nothing", runValidate},
+	{"install", "validate, then erase the chosen disk and install", runInstall},
+	{"firstboot", "finish the install on the installed system (run by lxcui-firstboot.service)", runFirstboot},
+	{"pqc", "check that the post-quantum policy is still in force", runPQC},
 	{"mirrors", "probe the Arch mirrors and write a mirrorlist of hybrid post-quantum ones", runMirrors},
 	{"version", "print the version", func([]string, io.Writer, io.Writer) int { fmt.Println(version); return 0 }},
 }
