@@ -21,8 +21,8 @@ trap 'find "${work}" -name "signing_key.pem" -exec shred -u {} + 2>/dev/null; rm
 mkdir -p "${out}"
 
 [[ "$(id -u)" -ne 0 ]] || { echo "build-kernel: makepkg refuses to run as root" >&2; exit 1; }
-for tool in pkgctl makepkg; do
-	command -v "${tool}" >/dev/null || { echo "build-kernel: ${tool} is missing (pacman -S devtools base-devel)" >&2; exit 1; }
+for tool in pkgctl makepkg updpkgsums; do
+	command -v "${tool}" >/dev/null || { echo "build-kernel: ${tool} is missing (pacman -S devtools base-devel pacman-contrib)" >&2; exit 1; }
 done
 
 cd "${work}"
