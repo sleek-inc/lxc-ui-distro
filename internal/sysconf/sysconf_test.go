@@ -61,7 +61,7 @@ KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512
 CASignatureAlgorithms ssh-mldsa44-ed25519
 HostKeyAlgorithms ssh-mldsa44-ed25519
 PubkeyAcceptedAlgorithms ssh-mldsa44-ed25519
-HostKey /etc/ssh/ssh_host_mldsa44-ed25519_key
+HostKey /etc/ssh/ssh_host_mldsa44_ed25519_key
 AuthenticationMethods publickey
 `
 
@@ -74,7 +74,7 @@ casignaturealgorithms ssh-mldsa44-ed25519
 permitrootlogin no
 passwordauthentication no
 kbdinteractiveauthentication no
-hostkey /etc/ssh/ssh_host_mldsa44-ed25519_key
+hostkey /etc/ssh/ssh_host_mldsa44_ed25519_key
 authenticationmethods publickey
 `
 

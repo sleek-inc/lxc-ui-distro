@@ -19,8 +19,8 @@ docker run --rm -i \
 	archlinux:latest bash -euo pipefail <<'IN'
 pacman -Sy --noconfirm --needed openssh curl >/dev/null
 pacman -Q openssh openssl curl
-ssh-keygen -q -t mldsa44-ed25519 -N "" -f /etc/ssh/ssh_host_mldsa44-ed25519_key
-ssh-keygen -l -f /etc/ssh/ssh_host_mldsa44-ed25519_key.pub | grep -q '(MLDSA44-ED25519)$'
+ssh-keygen -A && rm -f /etc/ssh/ssh_host_{rsa,ecdsa,ed25519}_key*
+ssh-keygen -l -f /etc/ssh/ssh_host_mldsa44_ed25519_key.pub | grep -q '(MLDSA44-ED25519)$'
 grep -q '^Include /etc/ssh/sshd_config.d/\*.conf' /etc/ssh/sshd_config
 install -m 0644 /policy/sshd-10-pqc.conf /etc/ssh/sshd_config.d/10-pqc.conf
 install -m 0644 /policy/ssh-10-pqc.conf /etc/ssh/ssh_config.d/10-pqc.conf

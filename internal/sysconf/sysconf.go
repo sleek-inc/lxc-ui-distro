@@ -112,8 +112,8 @@ func CheckSSHD(sshdT []byte) []string {
 			diffs = append(diffs, fmt.Sprintf("sshd %s is %q, want %q", k, got[k], want))
 		}
 	}
-	if len(hostKeys) != 1 || hostKeys[0] != "/etc/ssh/ssh_host_mldsa44-ed25519_key" {
-		diffs = append(diffs, fmt.Sprintf("sshd host keys are %v, want only /etc/ssh/ssh_host_mldsa44-ed25519_key", hostKeys))
+	if len(hostKeys) != 1 || hostKeys[0] != "/etc/ssh/ssh_host_mldsa44_ed25519_key" {
+		diffs = append(diffs, fmt.Sprintf("sshd host keys are %v, want only /etc/ssh/ssh_host_mldsa44_ed25519_key", hostKeys))
 	}
 	return diffs
 }

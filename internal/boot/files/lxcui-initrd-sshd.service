@@ -1,0 +1,17 @@
+# Written by lxcui-install. OpenSSH in the initramfs, for unlocking the
+# disk over the network. It stops when the initramfs hands over.
+[Unit]
+Description=OpenSSH for disk unlock (post-quantum only)
+DefaultDependencies=no
+Wants=systemd-networkd.service
+After=systemd-networkd.service
+Before=cryptsetup-pre.target
+Conflicts=initrd-switch-root.target
+ConditionPathExists=/etc/initrd-release
+
+[Service]
+ExecStart=/usr/bin/sshd -D -e -f /etc/ssh/sshd_config
+Restart=on-failure
+
+[Install]
+WantedBy=sysinit.target

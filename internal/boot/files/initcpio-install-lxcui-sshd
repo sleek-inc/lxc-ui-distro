@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# mkinitcpio install hook: OpenSSH in the systemd initramfs, so a machine
+# without a TPM can be unlocked over the network. It is the same OpenSSH as
+# the running system (10.6p2 or newer) with the same post-quantum settings:
+# ML-KEM hybrid key exchange and ssh-mldsa44-ed25519 keys only. Logging in
+# runs the password agent and nothing else.
+#
+# Written by lxcui-install. Inputs, all written at install time:
+#   /etc/lxcui/initrd/ssh_host_mldsa44_ed25519_key   its own host key
+#   /etc/lxcui/initrd/authorized_keys                the admin's keys
+#   /etc/lxcui/initrd/sshd_config
+#   /etc/lxcui/initrd/10-lxcui.network               the install's network
+
+build() {
+    local d=/etc/lxcui/initrd f
+    for f in ssh_host_mldsa44_ed25519_key authorized_keys sshd_config 10-lxcui.network; do
+        [[ -s "$d/$f" ]] || { error "lxcui-sshd: $d/$f is missing"; return 1; }
+    done
+
+    add_binary /usr/bin/sshd
+    add_binary /usr/lib/ssh/sshd-session
+    add_binary /usr/lib/ssh/sshd-auth
+    add_binary /usr/bin/systemd-tty-ask-password-agent
+    add_dir /usr/share/empty.sshd 0755
+
+    add_file "$d/ssh_host_mldsa44_ed25519_key" /etc/ssh/ssh_host_mldsa44_ed25519_key 0600
+    add_file "$d/sshd_config" /etc/ssh/sshd_config 0644
+    add_dir /root/.ssh 0700
+    add_file "$d/authorized_keys" /root/.ssh/authorized_keys 0600
+
+    # systemd-networkd brings the network up for sshd.
+    add_binary /usr/lib/systemd/systemd-networkd
+    add_binary /usr/lib/systemd/systemd-networkd-wait-online
+    add_systemd_unit systemd-networkd.service
+    add_systemd_unit systemd-networkd.socket
+    add_file "$d/10-lxcui.network" /etc/systemd/network/10-lxcui.network 0644
+    add_systemd_unit lxcui-initrd-sshd.service
+    add_symlink /etc/systemd/system/sysinit.target.wants/systemd-networkd.service /usr/lib/systemd/system/systemd-networkd.service
+    add_symlink /etc/systemd/system/sysinit.target.wants/lxcui-initrd-sshd.service /usr/lib/systemd/system/lxcui-initrd-sshd.service
+
+    # Accounts sshd and networkd run as.
+    printf '%s\n' 'systemd-network:x:192:192:systemd Network Management:/:/usr/bin/nologin' >>"$BUILDROOT/etc/passwd"
+    printf '%s\n' 'systemd-network:x:192:' >>"$BUILDROOT/etc/group"
+}
+
+help() {
+    cat <<HELPEOF
+OpenSSH in the initramfs with post-quantum settings, for unlocking the
+disk over the network when the machine has no TPM.
+HELPEOF
+}

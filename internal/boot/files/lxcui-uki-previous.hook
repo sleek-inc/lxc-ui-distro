@@ -1,0 +1,15 @@
+# /etc/pacman.d/hooks/lxcui-uki-previous.hook, written by lxcui-install.
+# Before a kernel or initramfs change, keep the current UKI as the
+# fallback boot entry. It stays signed, so it still boots.
+[Trigger]
+Type = Package
+Operation = Upgrade
+Operation = Install
+Target = linux
+Target = mkinitcpio
+Target = systemd
+
+[Action]
+Description = Keeping the current UKI as the fallback entry...
+When = PreTransaction
+Exec = /usr/bin/sh -c 'test ! -f /efi/EFI/Linux/arch-linux.efi || cp -f /efi/EFI/Linux/arch-linux.efi /efi/EFI/Linux/arch-linux-previous.efi'

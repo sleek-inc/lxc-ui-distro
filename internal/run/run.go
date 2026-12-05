@@ -17,6 +17,9 @@ type Cmd struct {
 	Name  string
 	Args  []string
 	Stdin []byte
+	// Env adds variables, such as PASSWORD for systemd-cryptenroll. Like
+	// Stdin it carries secrets and is never printed.
+	Env []string
 	// Quiet commands are not echoed to the log.
 	Quiet bool
 }
@@ -44,11 +47,11 @@ func (e Exec) Run(ctx context.Context, c Cmd) ([]byte, error) {
 		fmt.Fprintf(e.Log, "  + %s\n", c)
 	}
 	cmd := exec.CommandContext(ctx, c.Name, c.Args...)
-	if e.Env != nil {
-		cmd.Env = e.Env
-	} else {
-		cmd.Env = []string{"LC_ALL=C", "PATH=/usr/local/sbin:/usr/local/bin:/usr/bin"}
+	base := e.Env
+	if base == nil {
+		base = []string{"LC_ALL=C", "PATH=/usr/local/sbin:/usr/local/bin:/usr/bin"}
 	}
+	cmd.Env = append(append([]string(nil), base...), c.Env...)
 	if c.Stdin != nil {
 		cmd.Stdin = bytes.NewReader(c.Stdin)
 	}
@@ -58,6 +61,13 @@ func (e Exec) Run(ctx context.Context, c Cmd) ([]byte, error) {
 		return out.Bytes(), fmt.Errorf("%s: %v: %s", c, err, strings.TrimSpace(errb.String()))
 	}
 	return out.Bytes(), nil
+}
+
+// Chroot wraps c to run inside root with arch-chroot.
+func Chroot(root string, c Cmd) Cmd {
+	c.Args = append([]string{root, c.Name}, c.Args...)
+	c.Name = "arch-chroot"
+	return c
 }
 
 // Recorder records commands instead of running them, and answers with
