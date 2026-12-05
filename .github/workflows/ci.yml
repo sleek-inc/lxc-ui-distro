@@ -32,6 +32,9 @@ jobs:
       - name: Test
         run: go test -count=1 -race ./...
 
+      - name: Shellcheck
+        run: shellcheck scripts/*.sh tests/*.sh iso/profiledef.sh iso/airootfs/usr/local/bin/lxcui-cidata internal/boot/files/initcpio-install-lxcui-sshd
+
   # The policy files against real Arch packages: sshd -t and sshd -T with
   # the drop-in, an ssh-mldsa44-ed25519 key, and OpenSSL with openssl.cnf
   # accepting a hybrid mirror and refusing a classical one.

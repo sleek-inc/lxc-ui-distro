@@ -1,0 +1,21 @@
+# The installer, on tty1. With an answers file it runs unattended; without
+# one it asks on this console. Output also goes to the serial console.
+[Unit]
+Description=Arch LXC UI installer
+Wants=network-online.target lxcui-cidata.service
+After=network-online.target lxcui-cidata.service cloud-init.target systemd-resolved.service
+Conflicts=getty@tty1.service
+
+[Service]
+Type=oneshot
+ExecStartPre=/usr/bin/sh -c 'test -e /usr/share/lxcui/mirrorlist.candidates || install -D -m 0644 /etc/pacman.d/mirrorlist /usr/share/lxcui/mirrorlist.candidates'
+ExecStart=/usr/local/bin/lxcui-install install -tty /dev/tty1 -copy-to /dev/ttyS0
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+
+[Install]
+WantedBy=multi-user.target

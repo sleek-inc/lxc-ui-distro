@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Mounts the answers partition, read-only, at /run/lxcui/cidata: a FAT or
+# ISO 9660 filesystem labelled CIDATA or cidata, as cloud-init's NoCloud
+# source names it. No such filesystem is not an error.
+set -euo pipefail
+mnt=/run/lxcui/cidata
+mountpoint -q "$mnt" && exit 0
+udevadm settle --timeout=30 || true
+for label in CIDATA cidata; do
+	if dev="$(blkid -L "$label" 2>/dev/null)"; then
+		install -d -m 0755 "$mnt"
+		mount -o ro "$dev" "$mnt"
+		exit 0
+	fi
+done

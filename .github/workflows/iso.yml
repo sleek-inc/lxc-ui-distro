@@ -1,0 +1,63 @@
+name: iso
+
+# The installer ISO is rebuilt every month, so its archlinux-keyring and
+# mirror list stay fresh: Arch's online key refresh offers no ML-KEM, so the
+# keyring can only come from the image and the mirrors.
+on:
+  schedule:
+    - cron: "17 4 3 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Build the ISO
+        run: scripts/build-iso.sh --docker "${RUNNER_TEMP}/out"
+
+      # SHA256SUMS gets a release line, as LXC UI's manifests do, and is
+      # signed with the same ML-DSA-87 + Ed25519 key pair by LXC UI's own
+      # release tool, which checks the result against its built-in keys.
+      - name: Manifest
+        id: manifest
+        run: |
+          cd "${RUNNER_TEMP}/out"
+          tag="v$(date -u +%Y.%-m.%-d)"
+          {
+            sha256sum lxcui-*.iso
+            printf '%s  release\n' "$(printf '%s\n' "${tag}" | sha256sum | cut -c1-64)"
+          } | sort -k2 >SHA256SUMS
+          echo "tag=${tag}" >>"${GITHUB_OUTPUT}"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          cache: false
+
+      - name: Sign
+        env:
+          LXCUI_RELEASE_SIGNING_KEY: ${{ secrets.LXCUI_RELEASE_SIGNING_KEY }}
+          TAG: ${{ steps.manifest.outputs.tag }}
+        run: |
+          if [ -z "${LXCUI_RELEASE_SIGNING_KEY}" ]; then
+            echo "::warning::LXCUI_RELEASE_SIGNING_KEY is not set; the ISO is unsigned"
+            exit 0
+          fi
+          git clone --depth 1 https://github.com/sleek-inc/lxc-ui "${RUNNER_TEMP}/lxc-ui"
+          cd "${RUNNER_TEMP}/lxc-ui"
+          go run ./internal/release/releasetool sign "${TAG}" "${RUNNER_TEMP}/out"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lxcui-iso
+          path: ${{ runner.temp }}/out/
+          retention-days: 30

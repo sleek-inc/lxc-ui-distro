@@ -1,0 +1,20 @@
+# Live system packages. Nothing the installed system runs is here: Incus,
+# Tailscale, cloudflared and LXC UI are fetched at install time.
+base
+linux
+linux-firmware
+intel-ucode
+amd-ucode
+mkinitcpio
+mkinitcpio-archiso
+syslinux
+edk2-shell
+archlinux-keyring
+pacman-mirrorlist
+arch-install-scripts
+util-linux
+dosfstools
+btrfs-progs
+cryptsetup
+openssh
+cloud-init

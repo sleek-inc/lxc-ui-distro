@@ -1,0 +1,12 @@
+[Unit]
+Description=Mount the CIDATA answers partition
+After=systemd-udevd.service local-fs.target
+Before=cloud-init-local.service lxcui-installer.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/lxcui-cidata
+
+[Install]
+WantedBy=multi-user.target

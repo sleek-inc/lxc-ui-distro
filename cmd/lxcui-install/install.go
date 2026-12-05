@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -60,6 +61,9 @@ func prepare(ctx context.Context, ci, cidata, tty string, stdout io.Writer) (*se
 	}
 	s.set.Resolve(p, answers.ResolveOptions{TPM: s.hw.TPM2, Check: validate.Field})
 	fmt.Fprintf(stdout, "lxcui-validate %s\n  source: %s\n", version, s.set.Describe())
+	if err := liveNetwork(ctx, s.set); err != nil {
+		fmt.Fprintf(stdout, "  note  could not apply the answers' network to the live system: %v\n", err)
+	}
 
 	out, err := (run.Exec{}).Run(ctx, run.Cmd{Name: "lsblk", Args: disk.LsblkArgs, Quiet: true})
 	if err != nil {
@@ -150,8 +154,15 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 	cidata := fs.String("cidata", answers.CIDATAMount, "mounted CIDATA filesystem")
 	tty := fs.String("tty", "/dev/tty", "terminal for questions and the erase confirmation")
 	target := fs.String("target", "/mnt", "where the new system is mounted while it is built")
+	copyTo := fs.String("copy-to", "", "also write all output here, such as the serial console; skipped if it cannot be opened")
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+	if *copyTo != "" {
+		if f, err := os.OpenFile(*copyTo, os.O_WRONLY, 0); err == nil {
+			defer f.Close()
+			stdout, stderr = io.MultiWriter(stdout, f), io.MultiWriter(stderr, f)
+		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -224,11 +235,15 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "\nDisk recovery key, shown once. Write it down; it unlocks the disk if the %s fails:\n\n    %s\n\n",
 			unlockName(s.report.Unlock), in.RecoveryKey)
 	}
-	if v := s.set.Values["console.cloudflare_token"]; v != nil && v.Source.Name == "CIDATA" {
-		if err := blankCIDATA(ctx, v.Source.File); err != nil {
-			fmt.Fprintf(stderr, "warning: could not remove the secrets from %s: %v. Delete that file now.\n", v.Source.File, err)
+	// cloud-init's NoCloud source reads the same CIDATA file, so the
+	// answers may be credited to cloud-init; blank the file whenever it
+	// exists.
+	cidataFile := filepath.Join(*cidata, "user-data")
+	if _, err := os.Stat(cidataFile); err == nil {
+		if err := blankCIDATA(ctx, cidataFile); err != nil {
+			fmt.Fprintf(stderr, "warning: could not remove the secrets from %s: %v. Delete that file now.\n", cidataFile, err)
 		} else {
-			fmt.Fprintf(stdout, "  ok    secrets removed from %s\n", v.Source.File)
+			fmt.Fprintf(stdout, "  ok    secrets removed from %s\n", cidataFile)
 		}
 	} else if s.set.Unattended {
 		fmt.Fprintln(stdout, "  note  the answers came from cloud-init metadata, which this machine cannot wipe:")
@@ -338,5 +353,31 @@ func blankCIDATA(ctx context.Context, path string) error {
 		return err
 	}
 	_, err := ex.Run(ctx, run.Cmd{Name: "sync"})
+	return err
+}
+
+// liveNetwork gives the live system the answers' static network, so the
+// probes can reach the internet on a network without DHCP. DHCP is the live
+// system's default already.
+func liveNetwork(ctx context.Context, set *answers.Set) error {
+	if set.Get("network.mode") != "static" {
+		return nil
+	}
+	n := set.Answers().Network
+	if validate.Field(&answers.Value{Field: answers.Field{Path: "network.address"}, Text: n.Address}) != nil {
+		return nil // reported by Validate
+	}
+	conf, err := boot.NetworkFile(n)
+	if err != nil {
+		return err
+	}
+	if err := writeAtomic("/run/systemd/network/10-lxcui.network", []byte(conf), 0o644); err != nil {
+		return err
+	}
+	ex := run.Exec{}
+	if _, err := ex.Run(ctx, run.Cmd{Name: "networkctl", Args: []string{"reload"}}); err != nil {
+		return err
+	}
+	_, err = ex.Run(ctx, run.Cmd{Name: "/usr/lib/systemd/systemd-networkd-wait-online", Args: []string{"--timeout=30"}})
 	return err
 }

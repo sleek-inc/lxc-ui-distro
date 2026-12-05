@@ -244,6 +244,11 @@ func (in *Installer) stepConfigure(ctx context.Context) error {
 		cmd("chown", u+":"+u, "/home/"+u+"/.ssh/authorized_keys"),
 		cmd("ssh-keygen", "-q", "-t", "mldsa44-ed25519", "-N", "", "-C", a.Hostname, "-f", "/etc/ssh/ssh_host_mldsa44_ed25519_key"),
 		cmd("systemctl", "mask", "sshdgenkeys.service"),
+		// Arch's online keyring refresh fetches from
+		// openpgpkey.archlinux.org, which offers no ML-KEM; the policy
+		// would fail it every week. Keys arrive with archlinux-keyring
+		// updates from the mirrors instead.
+		cmd("systemctl", "mask", "archlinux-keyring-wkd-sync.timer"),
 	)
 }
 
