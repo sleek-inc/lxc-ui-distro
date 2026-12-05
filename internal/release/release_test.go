@@ -230,3 +230,16 @@ func TestNoEmbeddedKeysFailsClosed(t *testing.T) {
 		t.Fatal("client without keys")
 	}
 }
+
+// TestEmbeddedKeysFingerprint pins the key pair to the one lxc-ui's
+// docs/release-interface.md names.
+func TestEmbeddedKeysFingerprint(t *testing.T) {
+	k, err := EmbeddedKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := sha256.Sum256(append(k.MLDSA.Bytes(), k.Ed25519...))
+	if got := hex.EncodeToString(h[:16]); got != "e19ac144155558a3adb329faaf2143ae" {
+		t.Fatalf("fingerprint %s", got)
+	}
+}
