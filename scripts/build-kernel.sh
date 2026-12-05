@@ -65,6 +65,10 @@ for k in ${keys}; do
 		gpg --batch --keyserver hkps://keys.openpgp.org --recv-keys "${k}"
 done
 
+# makepkg builds with one job unless told otherwise (MAKEFLAGS is commented
+# out in Arch's makepkg.conf).
+export MAKEFLAGS="-j$(nproc)"
+
 start=$(date +%s)
 /usr/bin/time -v -o "${work}/time.txt" makepkg --syncdeps --noconfirm
 end=$(date +%s)
