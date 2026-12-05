@@ -1,0 +1,88 @@
+# Building and testing on the build machine
+
+Everything heavy runs on a dedicated build machine or in CI, never on a small
+machine. The build machine needs Arch Linux (or any Linux with Docker),
+about 8 GiB of RAM, 40 GiB of free disk and KVM for VM tests.
+
+## 1. The ISO
+
+```sh
+sudo scripts/build-iso.sh out/            # on Arch: pacman -S archiso go libisoburn dosfstools mtools
+scripts/build-iso.sh --docker out/        # anywhere with docker
+```
+
+The result is `out/lxcui-YYYY.MM.DD-x86_64.iso` with a CIDATA partition
+appended. CI builds the same image every month (`.github/workflows/iso.yml`)
+and signs `SHA256SUMS` once the `LXCUI_RELEASE_SIGNING_KEY` secret is added
+to this repository (the same key LXC UI releases use).
+
+## 2. A VM install
+
+```sh
+qemu-img create -f qcow2 disk.qcow2 80G
+# UEFI with a TPM and Secure Boot in setup mode:
+swtpm socket --tpm2 --tpmstate dir=tpm --ctrl type=unixio,path=tpm/sock &
+qemu-system-x86_64 -enable-kvm -m 4096 -smp 2 \
+  -machine q35,smm=on -global driver=cfi.pflash01,property=secure,value=on \
+  -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.secboot.4m.fd \
+  -drive if=pflash,format=raw,file=OVMF_VARS.4m.fd \
+  -chardev socket,id=chrtpm,path=tpm/sock -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-tis,tpmdev=tpm0 \
+  -drive file=disk.qcow2,if=virtio -cdrom out/lxcui-*.iso \
+  -drive file=seed.iso,media=cdrom \
+  -nic user,model=virtio -serial mon:stdio
+```
+
+`seed.iso` is a NoCloud seed with your answers:
+`xorriso -as mkisofs -V CIDATA -J -r -o seed.iso user-data meta-data` (an empty
+`meta-data` file is enough). A VM disk is smaller than a real one; the disk
+rules need 64 GiB or more.
+
+Things worth watching on the first runs:
+
+- Validate passes, then the install runs to the reboot without a prompt.
+- First boot: TPM unlock, then `journalctl -u lxcui-firstboot` ends with
+  "Console live", and `lxc-uictl verify` and `lxcui-pqc` pass.
+- Without a TPM (drop the tpm lines): the initramfs answers on port 22 with
+  `ssh -o KexAlgorithms=mlkem768x25519-sha256 root@VM` from OpenSSH 10.6 and
+  asks for the passphrase.
+- Rollback: `lxcui-update set arch=on`, break something `verify` checks, run
+  `lxcui-update run` and confirm it undoes the run and pauses.
+
+## 3. The ML-DSA kernel
+
+```sh
+scripts/build-kernel.sh out/kernel        # as a normal user; pacman -S devtools base-devel
+```
+
+It writes the `linux-lxcui` packages and `build-measurement.txt` with the
+wall time and peak memory. That number decides whether small machines can
+rebuild their own kernel after each kernel update, or whether signed kernel
+packages should come from the build machine instead.
+
+## Open items
+
+| Item | State |
+|---|---|
+| End-to-end ISO build and VM install | Needs the build machine. The archiso profile, the CIDATA append (xorriso replay) and the initramfs SSH hook are the parts most likely to need fixes. |
+| ML-DSA kernel | Script written; build time not measured. The installer installs Arch's stock `linux` until then. |
+| LXC UI v0.3.0 | Signed releases on GitHub Pages, hybrid-only TLS clients and the PQ tunnel config come from sleek-inc/lxc-ui PR 12. Until v0.3.0 is tagged and Pages is on, the release download fails closed, and so does the install. |
+| Distro tools auto-update | The switch exists; signed distro tool releases are not published yet, so it reports and skips. |
+| ISO signing | Add `LXCUI_RELEASE_SIGNING_KEY` to this repository's secrets. |
+
+## Choices made while building
+
+These follow the design; each is easy to change.
+
+- **Secure Boot keys.** With a TPM, sbctl enrolls the owner's keys plus the
+  option ROM hashes from the TPM event log, so no Microsoft-signed bootloader
+  is trusted. Without a TPM there is no event log, so Microsoft's keys are
+  kept to avoid bricking machines whose graphics or network firmware is
+  Microsoft-signed. No shim is used either way.
+- **TPM binding.** The install binds the disk to the signed PCR 11 policy
+  only, because PCR 7 changes once the new Secure Boot keys take effect.
+  First boot adds PCR 7. With a TPM PIN, first boot would need the PIN, so
+  that binding stays PCR 11 plus the PIN.
+- **Passphrase length.** At least 12 characters.
+- **Mirror ranking.** Mirrors are ranked by the measured time of the probe
+  request, since archlinux.org's mirror scores are only on a classical host.
+- **Incus pool.** LXC UI's preseed with the btrfs driver instead of dir.

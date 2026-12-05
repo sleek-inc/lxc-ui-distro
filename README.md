@@ -18,14 +18,33 @@ from Arch's official repositories through mirrors that pass a hybrid
 `X25519MLKEM768` handshake; LXC UI comes from its signed release. Installing
 therefore needs a network.
 
+## What is here
+
+One Go binary, `lxcui-install`, does every step. It is also installed as
+`lxcui-validate`, `lxcui-firstboot`, `lxcui-update`, `lxcui-mirrors` and
+`lxcui-pqc`.
+
+| Step | Code |
+|---|---|
+| Answers from cloud-init, then CIDATA, then the console; one schema | `internal/answers`, [docs/answers.md](docs/answers.md) |
+| Validate, fail closed, before any disk is touched | `internal/validate`, `internal/sshkey`, `internal/hw`, `internal/netcheck`, `internal/cloudflare` |
+| Mirrors that pass a hybrid `X25519MLKEM768` handshake | `internal/mirrors`, `internal/pqtls` |
+| Disk rules; GPT, ESP, LUKS2 (argon2id), btrfs subvolumes | `internal/disk` |
+| PQ policy: openssl.cnf, sshd and ssh drop-ins, resolved, sudo | `internal/sysconf` |
+| Signed LXC UI download (ML-DSA-87 + Ed25519, release line) | `internal/release` |
+| UKI, systemd-boot, sbctl, TPM2 or PQ early-boot SSH unlock | `internal/boot` |
+| Install pipeline | `internal/install` |
+| First boot: Incus, edge, Tailscale, kit, verify, PQC checks | `internal/firstboot`, `internal/pqc` |
+| Opt-in updates with snapshot and rollback | `internal/update` |
+| Live ISO and build scripts | `iso/`, `scripts/` |
+
 ## Status
 
-Under construction. Built so far:
-
-- `lxcui-install answers`: reads the answers from cloud-init, the CIDATA file
-  and the console, with one schema, unknown keys rejected and secrets never
-  printed. See [docs/answers.md](docs/answers.md) and
-  [examples/user-data](examples/user-data).
+Every step is written and unit-tested; the policy files are tested against
+real Arch packages in CI. Not yet run end to end: the ISO has not been built
+and nothing has been installed on a machine or VM, because that needs the
+build machine. See [docs/building.md](docs/building.md) for what to run
+there and what is still open.
 
 ## Building
 
@@ -37,7 +56,7 @@ CGO_ENABLED=0 go build -trimpath -o bin/lxcui-install ./cmd/lxcui-install
 ```
 
 The ISO and the ML-DSA-signed kernel are built on a dedicated build machine or
-in CI, never on a small machine.
+in CI, never on a small machine: see [docs/building.md](docs/building.md).
 
 ## License
 
