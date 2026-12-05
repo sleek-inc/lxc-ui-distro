@@ -32,6 +32,7 @@ var commands = []command{
 	{"install", "validate, then erase the chosen disk and install", runInstall},
 	{"firstboot", "finish the install on the installed system (run by lxcui-firstboot.service)", runFirstboot},
 	{"pqc", "check that the post-quantum policy is still in force", runPQC},
+	{"update", "opt-in updates: status, check, run, set, resume", runUpdate},
 	{"mirrors", "probe the Arch mirrors and write a mirrorlist of hybrid post-quantum ones", runMirrors},
 	{"version", "print the version", func([]string, io.Writer, io.Writer) int { fmt.Println(version); return 0 }},
 }
