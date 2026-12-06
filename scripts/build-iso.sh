@@ -41,7 +41,9 @@ label="LXCUI_$(date --date="@${SOURCE_DATE_EPOCH}" +%Y%m)"
 
 # The profile, with the freshly built installer in it.
 cp -a "${here}/iso" "${work}/profile"
-(cd "${here}" && CGO_ENABLED=0 go build -trimpath -buildvcs=false \
+# LXCUI_GO_TAGS=vmtest makes a test image that skips the Cloudflare token
+# check, for VM installs with dummy secrets; release images never set it.
+(cd "${here}" && CGO_ENABLED=0 go build -trimpath -buildvcs=false -tags "${LXCUI_GO_TAGS:-}" \
 	-ldflags "-s -w -X main.version=${version} -X main.isoLabel=${label}" \
 	-o "${work}/profile/airootfs/usr/local/bin/lxcui-install" ./cmd/lxcui-install)
 for name in lxcui-validate lxcui-mirrors lxcui-pqc; do

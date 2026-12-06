@@ -35,6 +35,13 @@ import (
 // isoLabel is the live ISO's filesystem label, set at build time.
 var isoLabel = "LXCUI"
 
+// checkCloudflare checks the token against the console hostname. Only a
+// vmtest build (vmtest.go) replaces it.
+var checkCloudflare = func(ctx context.Context, token, host string) []error {
+	_, errs := cloudflare.New(token).Check(ctx, host)
+	return errs
+}
+
 type session struct {
 	set      *answers.Set
 	hw       hw.Info
@@ -108,10 +115,7 @@ func prepare(ctx context.Context, ci, cidata, tty string, stdout io.Writer) (*se
 		Tunnel: func(ctx context.Context) error {
 			return netcheck.QUICReachable(ctx, netcheck.TunnelEdges, netcheck.TunnelPort, 3*time.Second)
 		},
-		Cloudflare: func(ctx context.Context, token, host string) []error {
-			_, errs := cloudflare.New(token).Check(ctx, host)
-			return errs
-		},
+		Cloudflare: checkCloudflare,
 	}
 	s.report = validate.Validate(ctx, s.set, env)
 	s.report.Print(stdout)
