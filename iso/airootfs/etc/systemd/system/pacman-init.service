@@ -1,0 +1,18 @@
+# The live system's pacman keyring, made at boot from the archlinux-keyring
+# package on the ISO (the monthly rebuild keeps it fresh). pacstrap checks
+# package signatures against it; the new system gets its own keyring.
+[Unit]
+Description=Initialize the pacman keyring
+Requires=etc-pacman.d-gnupg.mount
+After=etc-pacman.d-gnupg.mount
+BindsTo=etc-pacman.d-gnupg.mount
+Before=lxcui-installer.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/pacman-key --init
+ExecStart=/usr/bin/pacman-key --populate
+
+[Install]
+WantedBy=multi-user.target
