@@ -210,3 +210,33 @@ lxcui:
 		t.Errorf("blanked file no longer parses: %+v\n%s", d.Problems, out)
 	}
 }
+
+// The answers are overwritten in place (same file, same clusters on FAT),
+// never replaced by a new file, which would leave the old clusters with the
+// secrets in the stick's free space.
+func TestBlankSecretsOverwritesInPlace(t *testing.T) {
+	for name, in := range map[string]string{
+		"shorter": "#cloud-config\nlxcui:\n  console:\n    cloudflare_token: \"cfut_" + strings.Repeat("S", 200) + "\"\n  hostname: lab01\n",
+		// Short secrets: the rewritten file, with its added comment, is longer.
+		"longer": "#cloud-config\nlxcui:\n  luks_passphrase: x\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "user-data")
+			if err := os.WriteFile(p, []byte(in), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			before, _ := os.Stat(p)
+			if err := BlankSecrets(p); err != nil {
+				t.Fatal(err)
+			}
+			after, _ := os.Stat(p)
+			if !os.SameFile(before, after) {
+				t.Fatal("the file was replaced, not overwritten")
+			}
+			b, _ := os.ReadFile(p)
+			if strings.Contains(string(b), "SSSS") || strings.Contains(string(b), "luks_passphrase") || strings.HasSuffix(string(b), "\n\n") {
+				t.Errorf("content:\n%q", b)
+			}
+		})
+	}
+}

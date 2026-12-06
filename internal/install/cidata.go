@@ -19,8 +19,12 @@ var secretKeys = map[string][]string{
 // BlankSecrets rewrites a CIDATA user-data file without its secrets: the
 // Cloudflare token, the Tailscale key, the disk passphrase and the TPM PIN.
 // Everything else stays, so the stick can install the same machine again
-// with the secrets typed in or written back. The write replaces the file in
-// one rename.
+// with the secrets typed in or written back.
+//
+// The file is overwritten in place, not replaced: on FAT, writing a new file
+// and renaming it over the old one frees the old clusters with the secrets
+// still in them, readable by anyone with the stick. Overwriting the same
+// bytes and only then truncating writes over those clusters.
 func BlankSecrets(path string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -59,14 +63,31 @@ func BlankSecrets(path string) error {
 	if err := enc.Close(); err != nil {
 		return err
 	}
-	tmp := path + ".new"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err != nil {
+	return overwrite(path, buf.Bytes(), len(data))
+}
+
+// overwrite writes data over the first max(len(data), oldLen) bytes of path,
+// padding with newlines, syncs, then truncates to len(data) and syncs again.
+func overwrite(path string, data []byte, oldLen int) error {
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		return fmt.Errorf("replacing %s: %w", path, err)
+	defer f.Close()
+	out := data
+	if pad := oldLen - len(data); pad > 0 {
+		out = append(append([]byte(nil), data...), bytes.Repeat([]byte("\n"), pad)...)
 	}
-	return nil
+	if _, err := f.WriteAt(out, 0); err != nil {
+		return fmt.Errorf("overwriting %s: %w", path, err)
+	}
+	if err := f.Sync(); err != nil {
+		return err
+	}
+	if err := f.Truncate(int64(len(data))); err != nil {
+		return err
+	}
+	return f.Sync()
 }
 
 func mapGet(m *yaml.Node, key string) *yaml.Node {
