@@ -96,7 +96,7 @@ func TestFirstBoot(t *testing.T) {
 		if c.Args != nil && len(c.Args) > 1 && c.Args[0] == "edge" && (len(c.Env) != 1 || c.Env[0] != "CLOUDFLARE_API_TOKEN=cfut_SECRET") {
 			t.Errorf("token env: %v", c.Env)
 		}
-		if c.Name == "incus" && c.Args[0] == "admin" && c.Args[1] == "init" && !strings.Contains(string(c.Stdin), "driver: btrfs") {
+		if c.Name == "incus" && c.Args[0] == "admin" && c.Args[1] == "init" && (!strings.Contains(string(c.Stdin), "driver: btrfs") || !strings.Contains(string(c.Stdin), "source: /var/lib/incus/storage-pools/default")) {
 			t.Error("preseed must use btrfs")
 		}
 	}

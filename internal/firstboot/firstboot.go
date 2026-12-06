@@ -34,12 +34,16 @@ const (
 
 // Preseed is LXC UI's fixed Incus preseed with one change: the default pool
 // uses the btrfs driver, so it lives in the @incus subvolume with instant
-// clones and snapshots. LXC UI's verify does not check the driver.
+// clones and snapshots. LXC UI's verify does not check the driver. source
+// is required: without it Incus makes a 30 GiB loop file and formats that
+// as btrfs, inside the btrfs it already sits on.
 const Preseed = `config:
   core.https_address: 127.0.0.1:8443
 storage_pools:
 - name: default
   driver: btrfs
+  config:
+    source: /var/lib/incus/storage-pools/default
 networks:
 - name: incusbr0
   type: bridge

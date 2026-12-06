@@ -15,9 +15,12 @@ import (
 	"strings"
 )
 
-// MinSize is the smallest disk accepted: the system is small, but the on-box
-// ML-DSA kernel build needs scratch space and containers grow from there.
-const MinSize = 64 << 30
+// MinSize is the smallest disk accepted: 32 GB as drives are sold (decimal),
+// so a "32 GB" eMMC or SSD qualifies. A fresh install uses about 2.8 GiB of
+// it (measured in a VM on 2026-12-06, package cache included); the rest is
+// for containers, snapshots and updates. The kernel is built in CI, not on
+// the machine, so no build space is needed.
+const MinSize = 32_000_000_000
 
 // Device is one lsblk entry.
 type Device struct {
@@ -118,9 +121,9 @@ func Evaluate(devs []Device, f Facts) []Candidate {
 			c.Why = "read-only"
 		case inUse(d) != "":
 			c.Why = inUse(d)
-		// 4. At least 64 GiB.
+		// 4. At least 32 GB.
 		case d.Size < MinSize:
-			c.Why = fmt.Sprintf("%s is smaller than %s", humanSize(d.Size), humanSize(MinSize))
+			c.Why = fmt.Sprintf("%s is smaller than the 32 GB minimum", humanSize(d.Size))
 		default:
 			c.Eligible = true
 			// 5. Internal.

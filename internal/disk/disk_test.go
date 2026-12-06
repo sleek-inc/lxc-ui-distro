@@ -41,7 +41,7 @@ func TestRules(t *testing.T) {
 			d.Tran = "sata"
 			d.Children = []Device{{Name: "sdf1", Type: "part", Children: []Device{{Name: "vg-lv", Type: "lvm"}}}}
 		}),
-		dev("sdg", 32*gib, func(d *Device) { d.Tran = "sata" }),
+		dev("sdg", 31_999_000_000, func(d *Device) { d.Tran = "sata" }),
 		dev("nvme0n1", 1000*gib, nil),
 		dev("sdh", 256*gib, func(d *Device) { d.Tran = "usb" }),
 		dev("mmcblk1", 128*gib, func(d *Device) { d.Tran = "mmc" }),
@@ -165,5 +165,13 @@ func TestLayout(t *testing.T) {
 	}
 	if !strings.Contains(Crypttab("L", true), "tpm2-device=auto") || strings.Contains(Crypttab("L", false), "tpm2") {
 		t.Error("crypttab")
+	}
+}
+
+func TestMinSizeAcceptsA32GBDrive(t *testing.T) {
+	// 32,017,047,552 bytes: a drive sold as 32 GB, 29.8 GiB.
+	cs := Evaluate([]Device{dev("mmcblk0", 32_017_047_552, nil), dev("sda", 31_999_000_000, func(d *Device) { d.Tran = "sata" })}, Facts{})
+	if !cs[0].Eligible || cs[1].Eligible || !strings.Contains(cs[1].Why, "32 GB minimum") {
+		t.Fatalf("%+v", cs)
 	}
 }

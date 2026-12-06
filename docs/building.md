@@ -35,7 +35,7 @@ qemu-system-x86_64 -enable-kvm -m 4096 -smp 2 \
 `seed.iso` is a NoCloud seed with your answers:
 `xorriso -as mkisofs -V CIDATA -J -r -o seed.iso user-data meta-data` (an empty
 `meta-data` file is enough). A VM disk is smaller than a real one; the disk
-rules need 64 GiB or more.
+rules need 32 GB or more (as drives are sold; 29.8 GiB).
 
 Things worth watching on the first runs:
 
@@ -115,7 +115,7 @@ These follow the design; each is easy to change.
 - **Passphrase length.** At least 12 characters.
 - **Mirror ranking.** Mirrors are ranked by the measured time of the probe
   request, since archlinux.org's mirror scores are only on a classical host.
-- **Incus pool.** LXC UI's preseed with the btrfs driver instead of dir.
+- **Incus pool.** LXC UI's preseed with the btrfs driver instead of dir, on the `@incus` subvolume (`source: /var/lib/incus/storage-pools/default`), so it shares the disk instead of sitting in a fixed-size loop file.
 
 ## Signing key
 
