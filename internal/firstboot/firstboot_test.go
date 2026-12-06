@@ -41,6 +41,7 @@ func machine(t *testing.T, cfg install.FirstBoot) (string, string) {
 	w(share+"/deploy/firewall.nft.in", "tcp dport { @SSH_PORTS@ } accept\n")
 	w("/etc/credstore.encrypted/cf-token", "sealed")
 	w("/etc/credstore.encrypted/ts-authkey", "sealed")
+	w("/etc/credstore.encrypted/"+install.FirstBootKeyCred, "sealed")
 	w("/etc/ssh/ssh_host_mldsa44_ed25519_key", "k")
 	w("/etc/cloudflared/config.yml", "tunnel: x\nprotocol: quic\npost-quantum: true\n")
 	if err := sysconf.Write(root); err != nil {
@@ -50,6 +51,9 @@ func machine(t *testing.T, cfg install.FirstBoot) (string, string) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(creds, "ts-authkey"), []byte("tskey-auth-SECRET"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(creds, install.FirstBootKeyCred), []byte("onetimekey"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return root, creds
@@ -69,7 +73,8 @@ func TestFirstBoot(t *testing.T) {
 	}
 	all := strings.Join(rec.Lines(), "\n")
 	for _, want := range []string{
-		"systemd-cryptenroll --unlock-tpm2-device=auto --wipe-slot=tpm2 --tpm2-device=auto --tpm2-pcrs=7",
+		"systemd-cryptenroll --unlock-key-file=" + filepath.Join(creds, install.FirstBootKeyCred) + " --wipe-slot=tpm2 --tpm2-device=auto --tpm2-pcrs=7",
+		"cryptsetup luksRemoveKey --batch-mode /dev/nvme0n1p2 " + filepath.Join(creds, install.FirstBootKeyCred),
 		"incus admin init --preseed",
 		"/usr/local/sbin/lxc-uictl setup pin",
 		"nft -c -f /etc/lxc-ui/firewall.nft.new",
@@ -99,7 +104,7 @@ func TestFirstBoot(t *testing.T) {
 	if string(fw) != "tcp dport { 22 } accept\n" {
 		t.Errorf("firewall: %q", fw)
 	}
-	for _, gone := range []string{ConfigFile, "/etc/credstore.encrypted/cf-token", "/etc/credstore.encrypted/ts-authkey"} {
+	for _, gone := range []string{ConfigFile, "/etc/credstore.encrypted/cf-token", "/etc/credstore.encrypted/ts-authkey", "/etc/credstore.encrypted/" + install.FirstBootKeyCred} {
 		if _, err := os.Stat(filepath.Join(root, gone)); !os.IsNotExist(err) {
 			t.Errorf("%s still there", gone)
 		}
@@ -149,5 +154,18 @@ func TestPINKeepsPCR11Only(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(rec.Lines(), "\n"), "cryptenroll") {
 		t.Error("re-enrolled with a PIN set")
+	}
+}
+
+func TestFirstBootTPMWithoutOneTimeKey(t *testing.T) {
+	root, creds := machine(t, cfg())
+	_ = os.Remove(filepath.Join(creds, install.FirstBootKeyCred))
+	rec := &run.Recorder{Outputs: map[string]string{"sshd -T": sshdT}}
+	f := &FirstBoot{R: rec, Root: root, Creds: creds, Tunnel: func(context.Context) error { return nil }}
+	if err := f.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(rec.Lines(), "\n"), "cryptenroll") {
+		t.Error("re-enrolled without a key")
 	}
 }

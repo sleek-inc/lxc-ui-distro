@@ -196,6 +196,38 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
 	return b, nil
 }
 
+// Get downloads path under Base, bounded by MaxSize.
+func (c *Client) Get(ctx context.Context, path string) ([]byte, error) { return c.get(ctx, path) }
+
+// Manifest downloads dir's SHA256SUMS and both signatures, verifies them
+// with the embedded keys and requires the release line to name tag. It
+// returns the parsed sums and the manifest exactly as signed.
+func (c *Client) Manifest(ctx context.Context, dir, tag string) (Sums, []byte, error) {
+	sums, err := c.get(ctx, dir+"SHA256SUMS")
+	if err != nil {
+		return nil, nil, err
+	}
+	sigM, err := c.get(ctx, dir+"SHA256SUMS.mldsa87.sig")
+	if err != nil {
+		return nil, nil, err
+	}
+	sigE, err := c.get(ctx, dir+"SHA256SUMS.ed25519.sig")
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := c.Keys.VerifyManifest(sums, sigM, sigE); err != nil {
+		return nil, nil, err
+	}
+	s, err := ParseSums(sums)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := s.CheckTag(tag); err != nil {
+		return nil, nil, err
+	}
+	return s, sums, nil
+}
+
 // Latest reads the newest tag.
 func (c *Client) Latest(ctx context.Context) (string, error) {
 	b, err := c.get(ctx, "latest")
@@ -228,26 +260,8 @@ func (c *Client) Fetch(ctx context.Context, tag, arch string) (*Release, error) 
 		return nil, err
 	}
 	dir := "releases/" + tag + "/"
-	sums, err := c.get(ctx, dir+"SHA256SUMS")
+	s, sums, err := c.Manifest(ctx, dir, tag)
 	if err != nil {
-		return nil, err
-	}
-	sigM, err := c.get(ctx, dir+"SHA256SUMS.mldsa87.sig")
-	if err != nil {
-		return nil, err
-	}
-	sigE, err := c.get(ctx, dir+"SHA256SUMS.ed25519.sig")
-	if err != nil {
-		return nil, err
-	}
-	if err := c.Keys.VerifyManifest(sums, sigM, sigE); err != nil {
-		return nil, err
-	}
-	s, err := ParseSums(sums)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.CheckTag(tag); err != nil {
 		return nil, err
 	}
 	r := &Release{Tag: tag, Sums: s, Raw: sums, Files: map[string][]byte{}}

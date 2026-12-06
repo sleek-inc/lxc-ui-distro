@@ -6,6 +6,8 @@ package install
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -18,6 +20,7 @@ import (
 	"github.com/sleek-inc/lxc-ui-distro/internal/boot"
 	"github.com/sleek-inc/lxc-ui-distro/internal/disk"
 	"github.com/sleek-inc/lxc-ui-distro/internal/hw"
+	"github.com/sleek-inc/lxc-ui-distro/internal/kernel"
 	"github.com/sleek-inc/lxc-ui-distro/internal/release"
 	"github.com/sleek-inc/lxc-ui-distro/internal/run"
 	"github.com/sleek-inc/lxc-ui-distro/internal/sysconf"
@@ -25,8 +28,10 @@ import (
 
 // Packages are installed with pacstrap from the post-quantum mirrors, so
 // every install gets the current release of each, with no new ISO needed.
+// The kernel is not among them: it is linux-lxcui, CI's ML-DSA module-signing
+// build, downloaded and verified before the disk is touched (Kernel).
 var Packages = []string{
-	"base", "linux", "linux-firmware", "intel-ucode", "amd-ucode", "mkinitcpio",
+	"base", "linux-firmware", "intel-ucode", "amd-ucode", "mkinitcpio",
 	"btrfs-progs", "cryptsetup", "dosfstools", "tpm2-tss", "systemd-ukify", "sbctl",
 	"openssh", "sudo", "apparmor", "nftables", "zram-generator", "snapper",
 	"incus", "tailscale", "cloudflared",
@@ -43,6 +48,8 @@ type Installer struct {
 	SB     hw.SecureBootPlan
 	Rel    *release.Release
 	Kit    map[string][]byte
+	// Kernel is the verified linux-lxcui package.
+	Kernel *kernel.Build
 	// Self is this binary, copied into the new system.
 	Self string
 	// MirrorCandidates is the full pacman-mirrorlist, copied so the weekly
@@ -97,7 +104,7 @@ func (in *Installer) write(p string, mode os.FileMode, data []byte) error {
 func (in *Installer) Steps() []Step {
 	return []Step{
 		{"disk", "erase, partition and encrypt " + in.Disk, in.stepDisk},
-		{"packages", "pacstrap from the post-quantum mirrors", in.stepPackages},
+		{"packages", "pacstrap from the post-quantum mirrors, then the ML-DSA kernel " + in.kernelVersion(), in.stepPackages},
 		{"configure", "policy, network, accounts, snapper, zram", in.stepConfigure},
 		{"lxc-ui", "LXC UI " + in.relTag() + " files, users and units", in.stepLXCUI},
 		{"tokens", "seal the Cloudflare token and Tailscale key for first boot", in.stepTokens},
@@ -110,6 +117,13 @@ func (in *Installer) Steps() []Step {
 type Step struct {
 	Name, What string
 	Run        func(context.Context) error
+}
+
+func (in *Installer) kernelVersion() string {
+	if in.Kernel == nil {
+		return ""
+	}
+	return in.Kernel.Version
 }
 
 func (in *Installer) relTag() string {
@@ -145,6 +159,9 @@ func (in *Installer) stepPackages(ctx context.Context) error {
 	if err := in.run(ctx, cmd("pacstrap", args...)); err != nil {
 		return err
 	}
+	if err := in.installKernel(ctx); err != nil {
+		return err
+	}
 	if in.MirrorCandidates != "" {
 		b, err := os.ReadFile(in.MirrorCandidates)
 		if err != nil {
@@ -155,6 +172,25 @@ func (in *Installer) stepPackages(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// installKernel installs the verified linux-lxcui package. Its ML-DSA-87 +
+// Ed25519 signed manifest was checked when it was downloaded; the package
+// itself carries no OpenPGP signature, which pacman's default
+// LocalFileSigLevel (Optional) accepts for a local file.
+func (in *Installer) installKernel(ctx context.Context) error {
+	k := in.Kernel
+	if k == nil || len(k.Data) == 0 {
+		return fmt.Errorf("no verified kernel")
+	}
+	pkg := "/var/cache/pacman/pkg/" + k.File
+	if err := in.write(pkg, 0o644, k.Data); err != nil {
+		return err
+	}
+	if err := in.chroot(ctx, cmd("pacman", "-U", "--noconfirm", "--needed", pkg)); err != nil {
+		return err
+	}
+	return in.write(kernel.TagFile, 0o644, []byte(k.Tag+"\n"))
 }
 
 func (in *Installer) uuid(ctx context.Context, dev string) (string, error) {
@@ -438,7 +474,33 @@ func (in *Installer) stepBoot(ctx context.Context) error {
 			in.RecoveryKey = strings.TrimSpace(string(out))
 		}
 	}
+	if in.Unlock == boot.UnlockTPM2 && !in.A.TPMPIN.Set() {
+		return in.firstBootKey(ctx)
+	}
 	return nil
+}
+
+// FirstBootKeyCred is the credential holding the temporary unlock key that
+// first boot uses to rebind the TPM slot to PCR 7, then removes.
+const FirstBootKeyCred = "luks-firstboot"
+
+// firstBootKey adds a random one-time key to the LUKS volume and seals it
+// for first boot. First boot needs it to add PCR 7 to the TPM binding: the
+// TPM slot itself unlocks only in the initrd, because the signed PCR 11
+// policy covers the initrd phase, and the running system's PCR 11 has
+// moved on by then.
+func (in *Installer) firstBootKey(ctx context.Context) error {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return err
+	}
+	key := hex.EncodeToString(raw)
+	return in.chroot(ctx,
+		run.Cmd{Name: "systemd-cryptenroll", Args: []string{"--password", in.layout().LUKS},
+			Env: []string{"PASSWORD=" + in.A.LUKSPassphrase.Reveal(), "NEWPASSWORD=" + key}},
+		run.Cmd{Name: "systemd-creds", Args: []string{"encrypt", "--with-key=host", "--name=" + FirstBootKeyCred, "-", credDir + "/" + FirstBootKeyCred},
+			Stdin: []byte(key)},
+	)
 }
 
 // Services enabled in the new system. lxc-ui's own units are enabled by

@@ -13,6 +13,7 @@ import (
 	"github.com/sleek-inc/lxc-ui-distro/internal/answers"
 	"github.com/sleek-inc/lxc-ui-distro/internal/boot"
 	"github.com/sleek-inc/lxc-ui-distro/internal/hw"
+	"github.com/sleek-inc/lxc-ui-distro/internal/kernel"
 	"github.com/sleek-inc/lxc-ui-distro/internal/release"
 	"github.com/sleek-inc/lxc-ui-distro/internal/run"
 )
@@ -57,8 +58,9 @@ func installer(t *testing.T, unlock string, updates answers.Updates) (*Installer
 		Rel: &release.Release{Tag: "v0.3.0", Raw: []byte("sums\n"), Files: map[string][]byte{
 			"lxc-ui_linux_amd64": []byte("app"), "lxc-uictl_linux_amd64": []byte("ctl"),
 		}},
-		Kit:  kit,
-		Self: self,
+		Kit:    kit,
+		Kernel: &kernel.Build{Tag: "v20261206.0512.0", File: "linux-lxcui-7.3.7.arch1-1-x86_64.pkg.tar.zst", Version: "7.3.7.arch1-1", Data: []byte("pkg")},
+		Self:   self,
 	}
 	return in, rec
 }
@@ -75,7 +77,8 @@ func TestInstallTPM(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"pacstrap -K " + in.Target + " base linux",
+		"pacstrap -K " + in.Target + " base linux-firmware",
+		"pacman -U --noconfirm --needed /var/cache/pacman/pkg/linux-lxcui-7.3.7.arch1-1-x86_64.pkg.tar.zst",
 		"useradd --create-home --groups wheel --shell /bin/bash ops",
 		"passwd --lock ops", "passwd --lock root",
 		"useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin lxcui",
@@ -83,6 +86,8 @@ func TestInstallTPM(t *testing.T) {
 		"systemd-creds encrypt --with-key=host --name=cf-token - /etc/credstore.encrypted/cf-token",
 		"sbctl enroll-keys --tpm-eventlog",
 		"systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs= --tpm2-public-key=/etc/systemd/tpm2-pcr-public-key.pem /dev/nvme0n1p2",
+		"systemd-cryptenroll --password /dev/nvme0n1p2",
+		"systemd-creds encrypt --with-key=host --name=luks-firstboot - /etc/credstore.encrypted/luks-firstboot",
 		"systemctl enable systemd-networkd.service",
 	} {
 		if !strings.Contains(all, want) {
@@ -108,6 +113,15 @@ func TestInstallTPM(t *testing.T) {
 	if read("/usr/local/sbin/lxc-uictl") != "ctl" || read("/usr/local/share/lxc-ui/release") != "v0.3.0\n" || read("/etc/systemd/system/lxc-ui.socket") != "[Unit]\n" {
 		t.Error("LXC UI files")
 	}
+	if read("/var/cache/pacman/pkg/linux-lxcui-7.3.7.arch1-1-x86_64.pkg.tar.zst") != "pkg" || read(kernel.TagFile) != "v20261206.0512.0\n" {
+		t.Error("kernel package or tag")
+	}
+	if strings.Contains(all, " linux ") || strings.HasSuffix(all, " linux") {
+		t.Error("Arch's stock linux installed")
+	}
+	if !strings.Contains(read("/etc/mkinitcpio.d/linux-lxcui.preset"), "/boot/vmlinuz-linux-lxcui") {
+		t.Error("preset")
+	}
 	if !strings.Contains(read("/etc/subuid"), "root:1000000:1000000000") {
 		t.Error("subuid")
 	}
@@ -126,6 +140,11 @@ func TestInstallTPM(t *testing.T) {
 	}
 	// Commands that pass secrets carry them in stdin or env only.
 	for _, c := range rec.Cmds {
+		if strings.Contains(c.String(), "cryptenroll --password") {
+			if len(c.Env) != 2 || !strings.HasPrefix(c.Env[1], "NEWPASSWORD=") || len(c.Env[1]) != len("NEWPASSWORD=")+64 {
+				t.Errorf("one-time key env: %d entries", len(c.Env))
+			}
+		}
 		if strings.Contains(c.String(), "systemd-creds") && len(c.Stdin) == 0 {
 			t.Error("credential without input")
 		}
@@ -138,7 +157,7 @@ func TestInstallPassphraseWithUpdates(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := strings.Join(rec.Lines(), "\n")
-	if !strings.Contains(all, "lxcui-update.timer") || strings.Contains(all, "--tpm2-device") {
+	if !strings.Contains(all, "lxcui-update.timer") || strings.Contains(all, "--tpm2-device") || strings.Contains(all, "luks-firstboot") {
 		t.Errorf("commands:\n%s", all)
 	}
 	b, _ := os.ReadFile(filepath.Join(in.Target, "/etc/systemd/system/lxcui-update.timer"))

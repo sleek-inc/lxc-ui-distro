@@ -8,7 +8,6 @@
 package update
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -52,6 +51,10 @@ type Updater struct {
 	Log  io.Writer
 	// Mirrors re-probes the mirrors and rewrites the mirrorlist.
 	Mirrors func(context.Context) error
+	// Kernel installs a newer linux-lxcui build if CI published one, and
+	// reports whether it did. The kernel is not in Arch's repositories,
+	// so pacman -Syu leaves it alone; it moves with the Arch switch.
+	Kernel func(context.Context) (bool, error)
 	// TPM reports whether the TPM can unlock the disk, which is what
 	// allows an unattended reboot.
 	TPM bool
@@ -161,12 +164,15 @@ func (u *Updater) apply(ctx context.Context) (kernel bool, err error) {
 			args = append(args, "--ignore", strings.Join(held, ","))
 			u.logf("  arch       holding back %s (switched off)", strings.Join(held, ", "))
 		}
-		before, _ := u.sh(ctx, "pacman", "-Q", "linux")
 		if _, err := u.sh(ctx, "pacman", args...); err != nil {
 			return false, err
 		}
-		after, _ := u.sh(ctx, "pacman", "-Q", "linux")
-		kernel = !bytes.Equal(before, after)
+		if u.Kernel == nil {
+			return false, errors.New("kernel update not wired")
+		}
+		if kernel, err = u.Kernel(ctx); err != nil {
+			return false, fmt.Errorf("kernel: %w", err)
+		}
 	} else {
 		for _, sw := range []string{"tailscale", "cloudflared"} {
 			if u.on(sw) {

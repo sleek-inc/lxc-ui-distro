@@ -66,7 +66,7 @@ func (c Config) Files() ([]File, error) {
 	fs := []File{
 		{"/etc/kernel/cmdline", 0o644, Cmdline + "\n"},
 		{"/etc/mkinitcpio.conf.d/lxcui.conf", 0o644, mk},
-		{"/etc/mkinitcpio.d/linux.preset", 0o644, file("linux.preset")},
+		{"/etc/mkinitcpio.d/linux-lxcui.preset", 0o644, file("linux-lxcui.preset")},
 		{"/etc/pacman.d/hooks/lxcui-uki-previous.hook", 0o644, file("lxcui-uki-previous.hook")},
 		{"/efi/loader/loader.conf", 0o644, "# written by lxcui-install\ndefault arch-linux.efi\ntimeout 3\neditor no\n"},
 	}
@@ -175,7 +175,8 @@ func (c Config) ChrootCmds(arch string) []run.Cmd {
 		// Without one, Microsoft's keys are kept so the machine does not
 		// lose its graphics or network firmware.
 		if c.Unlock == UnlockTPM2 {
-			add("sbctl", "enroll-keys", "--tpm-eventlog")
+			// arch-chroot mounts no securityfs, where the event log is.
+			add("sh", "-c", "mountpoint -q /sys/kernel/security || mount -t securityfs securityfs /sys/kernel/security; exec sbctl enroll-keys --tpm-eventlog")
 		} else {
 			add("sbctl", "enroll-keys", "--microsoft")
 		}

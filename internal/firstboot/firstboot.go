@@ -136,21 +136,41 @@ func (f *FirstBoot) Run(ctx context.Context) error {
 }
 
 // stepTPM adds PCR 7 (the Secure Boot state, now with the owner's keys in
-// effect) to the TPM binding, unlocking with the existing TPM slot. With a
-// PIN the PIN would be needed again, so the binding stays on the signed PCR
-// 11 policy plus the PIN.
+// effect) to the TPM binding. The existing TPM slot cannot unlock here: its
+// signed PCR 11 policy covers the initrd phase only. The install sealed a
+// one-time key for this (install.FirstBootKeyCred); once the new TPM slot
+// is in, that key's slot and credential are removed. With a PIN the PIN
+// would be needed again, so the binding stays on the signed PCR 11 policy
+// plus the PIN, and there is no one-time key.
 func (f *FirstBoot) stepTPM(ctx context.Context) error {
 	if f.cfg.Unlock != "tpm2" || f.cfg.TPMPIN {
 		return nil
 	}
-	if _, err := os.Stat(f.path(pcr7Done)); err == nil {
+	key := filepath.Join(f.Creds, install.FirstBootKeyCred)
+	_, keyErr := os.Stat(key)
+	if _, err := os.Stat(f.path(pcr7Done)); err != nil {
+		if keyErr != nil {
+			f.logf("  warn  no one-time unlock key, so PCR 7 is not added; the disk still unlocks with the signed PCR 11 policy")
+			return nil
+		}
+		if err := f.do(ctx, []string{"systemd-cryptenroll", "--unlock-key-file=" + key, "--wipe-slot=tpm2",
+			"--tpm2-device=auto", "--tpm2-pcrs=7", "--tpm2-public-key=/etc/systemd/tpm2-pcr-public-key.pem", f.cfg.LUKS}); err != nil {
+			return err
+		}
+		if err := writeFile(f.path(pcr7Done), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o644); err != nil {
+			return err
+		}
+	}
+	if keyErr != nil {
 		return nil
 	}
-	if err := f.do(ctx, []string{"systemd-cryptenroll", "--unlock-tpm2-device=auto", "--wipe-slot=tpm2",
-		"--tpm2-device=auto", "--tpm2-pcrs=7", "--tpm2-public-key=/etc/systemd/tpm2-pcr-public-key.pem", f.cfg.LUKS}); err != nil {
+	if err := f.do(ctx, []string{"cryptsetup", "luksRemoveKey", "--batch-mode", f.cfg.LUKS, key}); err != nil {
 		return err
 	}
-	return writeFile(f.path(pcr7Done), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o644)
+	if err := os.Remove(f.path("/etc/credstore.encrypted/" + install.FirstBootKeyCred)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }
 
 func (f *FirstBoot) stepEngine(ctx context.Context) error {

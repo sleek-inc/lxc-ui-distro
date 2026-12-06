@@ -57,7 +57,7 @@ func recorder() *run.Recorder {
 func TestRunArchHoldsSwitchedOffPackages(t *testing.T) {
 	root := system(t, []string{"arch", "tailscale", "lxc_ui"}, "never")
 	rec := recorder()
-	u := &Updater{R: rec, Root: root}
+	u := &Updater{R: rec, Root: root, Kernel: noKernel}
 	if err := u.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -76,9 +76,7 @@ func TestFailureRollsBackAndPauses(t *testing.T) {
 	root := system(t, []string{"arch"}, "never")
 	rec := recorder()
 	rec.Errors["/usr/local/sbin/lxc-uictl verify"] = errors.New("18/19 passed")
-	u := &Updater{R: rec, Root: root}
-	// The kernel update replaced the UKI and kept the old one as previous.
-	rec.Outputs["pacman -Q linux"] = "linux 7.3.6"
+	u := &Updater{R: rec, Root: root, Kernel: func(context.Context) (bool, error) { return true, nil }}
 	err := u.Run(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "rolled back") {
 		t.Fatalf("got %v", err)
@@ -101,7 +99,7 @@ func TestRollbackRestoresUKI(t *testing.T) {
 	root := system(t, []string{"arch"}, "never")
 	rec := recorder()
 	rec.Errors["/usr/local/sbin/lxc-uictl verify"] = errors.New("fail")
-	u := &Updater{R: rec, Root: root}
+	u := &Updater{R: rec, Root: root, Kernel: noKernel}
 	before := digest(filepath.Join(root, UKI))
 	// Simulate the pacman hook and mkinitcpio during the run.
 	u.Mirrors = func(context.Context) error {
@@ -121,7 +119,7 @@ func TestTailscaleAloneUsesSinglePackagePath(t *testing.T) {
 	for k, v := range recorder().Outputs {
 		rec.Outputs[k] = v
 	}
-	u := &Updater{R: rec, Root: root}
+	u := &Updater{R: rec, Root: root, Kernel: noKernel}
 	// Outputs for commands with a temp dir in them are matched by prefix
 	// below, so wrap the recorder.
 	w := &prefixRunner{rec: rec, prefix: map[string]string{
@@ -161,18 +159,7 @@ func TestKernelRebootOnlyWithTPM(t *testing.T) {
 	}{{true, "tpm-only", true}, {false, "tpm-only", false}, {true, "never", false}} {
 		root := system(t, []string{"arch"}, tc.reboot)
 		rec := recorder()
-		n := 0
-		w := &countRunner{rec: rec, f: func(c run.Cmd) string {
-			if c.String() == "pacman -Q linux" {
-				n++
-				if n == 1 {
-					return "linux 7.3.6"
-				}
-				return "linux 7.3.7"
-			}
-			return ""
-		}}
-		u := &Updater{R: w, Root: root, TPM: tc.tpm}
+		u := &Updater{R: rec, Root: root, TPM: tc.tpm, Kernel: func(context.Context) (bool, error) { return true, nil }}
 		if err := u.Run(context.Background()); err != nil {
 			t.Fatal(err)
 		}
@@ -200,10 +187,24 @@ func TestOldLXCUISkipped(t *testing.T) {
 	root := system(t, []string{"lxc_ui"}, "never")
 	_ = os.WriteFile(filepath.Join(root, lxcuiRel), []byte("v0.2.3\n"), 0o644)
 	rec := recorder()
-	if err := (&Updater{R: rec, Root: root}).Run(context.Background()); err != nil {
+	if err := (&Updater{R: rec, Root: root, Kernel: noKernel}).Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(strings.Join(rec.Lines(), "\n"), "upgrade") {
 		t.Error("upgraded an unsigned-era release")
+	}
+}
+
+func noKernel(context.Context) (bool, error) { return false, nil }
+
+func TestKernelFailureRollsBack(t *testing.T) {
+	root := system(t, []string{"arch"}, "never")
+	rec := recorder()
+	u := &Updater{R: rec, Root: root, Kernel: func(context.Context) (bool, error) {
+		return false, errors.New("SHA256SUMS: ML-DSA-87 signature invalid")
+	}}
+	err := u.Run(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "kernel: SHA256SUMS") || u.Paused() == "" {
+		t.Fatalf("got %v, paused %q", err, u.Paused())
 	}
 }

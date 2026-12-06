@@ -1,16 +1,66 @@
 name: kernel
 
 # Builds linux-lxcui (Arch's linux with forced ML-DSA-87 module signing by a
-# throwaway key) on a GitHub-hosted runner: 4 vCPUs, 16 GB RAM, and 85 GB
-# free on / when measured on 2026-12-05.
+# throwaway key) whenever Arch's core repository has a linux release that is
+# not published yet, signs its manifest with the release key pair, and
+# publishes it on this repository's GitHub Pages site, which negotiates
+# ML-KEM hybrids. Installs and lxcui-update download it from there and verify
+# it before pacman sees it (internal/kernel).
+#
+# The build runs on a GitHub-hosted runner: 4 vCPUs, 16 GB RAM, and 85 GB
+# free on /mnt when measured on 2026-12-05; the first build took 91 minutes.
 on:
+  schedule:
+    - cron: "41 */6 * * *"
   workflow_dispatch:
+    inputs:
+      force:
+        description: Build and publish even if this version is already published
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: kernel
+  cancel-in-progress: false
+
+env:
+  SITE: https://sleek-inc.github.io/lxc-ui-distro
+
 jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      build: ${{ steps.v.outputs.build }}
+    steps:
+      # archlinux.org offers no ML-KEM. This runs in CI only, to learn a
+      # version number; the sources are verified with the PKGBUILD's
+      # OpenPGP keys and nothing an installed system runs comes from here.
+      - id: v
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          version="$(curl -fsS https://archlinux.org/packages/core/x86_64/linux/json/ |
+            jq -r 'if .epoch == 0 then "\(.pkgver)-\(.pkgrel)" else "\(.epoch):\(.pkgver)-\(.pkgrel)" end')"
+          [[ "${version}" =~ ^[0-9][0-9A-Za-z.:+_]*-[0-9]+$ ]] || { echo "unexpected version ${version}" >&2; exit 1; }
+          published=""
+          if tag="$(curl -fsS "${SITE}/kernel/latest")"; then
+            published="$(curl -fsS "${SITE}/kernel/${tag}/SHA256SUMS" |
+              sed -nE 's/^[0-9a-f]{64}  linux-lxcui-(.+)-x86_64\.pkg\.tar\.zst$/\1/p')" || published=""
+          fi
+          echo "core: ${version}; published: ${published:-nothing}"
+          build=false
+          if [[ "${version}" != "${published}" || "${FORCE}" == "true" ]]; then build=true; fi
+          echo "version=${version}" >>"${GITHUB_OUTPUT}"
+          echo "build=${build}" >>"${GITHUB_OUTPUT}"
+
   build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 355
     steps:
@@ -18,18 +68,17 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Disk before
-        run: df -h / /mnt
-
       - name: Build
+        env:
+          LXCUI_KERNEL_VERSION: ${{ needs.check.outputs.version }}
         run: |
           sudo install -d -m 0777 /mnt/kbuild
-          docker run --rm -v "${PWD}:/src:ro" -v /mnt/kbuild:/work archlinux:latest bash -euo pipefail -c '
+          docker run --rm -e LXCUI_KERNEL_VERSION -v "${PWD}:/src:ro" -v /mnt/kbuild:/work archlinux:latest bash -euo pipefail -c '
             pacman -Syu --noconfirm --needed base-devel devtools pacman-contrib git sudo time >/dev/null
             useradd -m builder
             echo "builder ALL=(ALL) NOPASSWD: ALL" >/etc/sudoers.d/builder
             chown builder /work
-            su builder -c "cd /home/builder && LXCUI_KERNEL_WORK=/work /src/scripts/build-kernel.sh /work/out"
+            su builder -c "cd /home/builder && LXCUI_KERNEL_WORK=/work LXCUI_KERNEL_VERSION=${LXCUI_KERNEL_VERSION} /src/scripts/build-kernel.sh /work/out"
           '
 
       - name: Disk after
@@ -41,3 +90,73 @@ jobs:
           name: linux-lxcui
           path: /mnt/kbuild/out/
           retention-days: 30
+
+  # Signs the manifest with the release key pair (ML-DSA-87 + Ed25519),
+  # through LXC UI's own releasetool, which refuses any other key. The key
+  # is a secret of the iso environment, which only main may use.
+  sign:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: iso
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-lxcui
+          path: ${{ runner.temp }}/build
+
+      # Tags are build times in UTC, vYYYYMMDD.HHMM.0: a later build always
+      # has a larger tag, so machines can refuse to go back to an older one.
+      # Only the kernel package is published; nothing builds out-of-tree
+      # modules, so the headers package is not needed.
+      - name: Manifest
+        id: manifest
+        run: |
+          set -euo pipefail
+          tag="v$(date -u +%Y%m%d.%H%M).0"
+          dir="${RUNNER_TEMP}/site/kernel/${tag}"
+          mkdir -p "${dir}"
+          cp "${RUNNER_TEMP}"/build/linux-lxcui-[0-9]*-x86_64.pkg.tar.zst "${dir}/"
+          [[ "$(ls "${dir}" | wc -l)" -eq 1 ]] || { echo "expected one kernel package" >&2; exit 1; }
+          cd "${dir}"
+          {
+            sha256sum linux-lxcui-*.pkg.tar.zst
+            printf '%s  release\n' "$(printf '%s\n' "${tag}" | sha256sum | cut -c1-64)"
+          } | sort -k2 >SHA256SUMS
+          cat SHA256SUMS
+          echo "tag=${tag}" >>"${GITHUB_OUTPUT}"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          cache: false
+
+      - name: Sign
+        env:
+          LXCUI_RELEASE_SIGNING_KEY: ${{ secrets.LXCUI_RELEASE_SIGNING_KEY }}
+          TAG: ${{ steps.manifest.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/sleek-inc/lxc-ui "${RUNNER_TEMP}/lxc-ui"
+          cd "${RUNNER_TEMP}/lxc-ui"
+          go run ./internal/release/releasetool sign "${TAG}" "${RUNNER_TEMP}/site/kernel/${TAG}"
+          # The tag file goes in last, after the build it names is complete.
+          printf '%s\n' "${TAG}" >"${RUNNER_TEMP}/site/kernel/latest"
+          cat "${RUNNER_TEMP}/build/build-measurement.txt" || true
+          find "${RUNNER_TEMP}/site" -type f | sort
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ${{ runner.temp }}/site
+
+  publish:
+    needs: sign
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

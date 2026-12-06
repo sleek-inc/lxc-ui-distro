@@ -1,6 +1,0 @@
-# /etc/mkinitcpio.d/linux.preset, written by lxcui-install.
-# One unified kernel image on the ESP. The pacman hook
-# lxcui-uki-previous.hook keeps the last one as a fallback boot entry.
-ALL_kver="/boot/vmlinuz-linux"
-PRESETS=('default')
-default_uki="/efi/EFI/Linux/arch-linux.efi"

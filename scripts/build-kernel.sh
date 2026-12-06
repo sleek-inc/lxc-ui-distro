@@ -13,6 +13,10 @@
 #
 #   scripts/build-kernel.sh [OUTDIR]      on an Arch host, as a normal user
 #                                         with base-devel installed
+#
+# LXCUI_KERNEL_VERSION=7.3.7.arch1-1 builds that release of Arch's linux
+# package (its git tag) instead of the newest commit, which may be one that
+# is still in testing. CI sets it to the version in core.
 set -euo pipefail
 
 out="$(realpath -m "${1:-$PWD/out/kernel}")"
@@ -26,7 +30,11 @@ for tool in pkgctl makepkg updpkgsums; do
 done
 
 cd "${work}"
-pkgctl repo clone --protocol=https linux
+if [[ -n "${LXCUI_KERNEL_VERSION:-}" ]]; then
+	pkgctl repo clone --protocol=https --switch="${LXCUI_KERNEL_VERSION}" linux
+else
+	pkgctl repo clone --protocol=https linux
+fi
 cd linux
 
 # Rename the package so it installs beside, not over, Arch's linux, and

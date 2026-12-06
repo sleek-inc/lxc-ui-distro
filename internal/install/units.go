@@ -25,6 +25,8 @@ Type=oneshot
 RemainAfterExit=yes
 LoadCredentialEncrypted=cf-token:/etc/credstore.encrypted/cf-token
 LoadCredentialEncrypted=ts-authkey:/etc/credstore.encrypted/ts-authkey
+# Only TPM installs without a PIN have it; a missing one is skipped.
+ImportCredential=luks-firstboot
 ExecStart=/usr/local/bin/lxcui-firstboot
 StandardOutput=journal+console
 StandardError=journal+console

@@ -14,6 +14,7 @@ import (
 	"github.com/sleek-inc/lxc-ui-distro/internal/answers"
 	"github.com/sleek-inc/lxc-ui-distro/internal/hw"
 	"github.com/sleek-inc/lxc-ui-distro/internal/install"
+	"github.com/sleek-inc/lxc-ui-distro/internal/kernel"
 	"github.com/sleek-inc/lxc-ui-distro/internal/mirrors"
 	"github.com/sleek-inc/lxc-ui-distro/internal/run"
 	"github.com/sleek-inc/lxc-ui-distro/internal/update"
@@ -47,6 +48,7 @@ func runUpdate(args []string, stdout, stderr io.Writer) int {
 			}
 			return writeAtomic(mirrorlistFile, []byte(b.String()), 0o644)
 		}
+		u.Kernel = func(ctx context.Context) (bool, error) { return updateKernel(ctx, stdout) }
 		if err := u.Run(ctx); err != nil {
 			fmt.Fprintf(stderr, "lxcui-update: %v\n", err)
 			return 1
@@ -175,11 +177,76 @@ func updateCheck(ctx context.Context, stdout, stderr io.Writer) int {
 	} else {
 		fmt.Fprintf(stdout, "  arch       %d package updates waiting:\n%s\n", strings.Count(strings.TrimSpace(string(out)), "\n")+1, indent(string(out)))
 	}
+	installed := installedKernelTag()
+	if kc, err := kernel.NewClient(); err != nil {
+		fmt.Fprintf(stdout, "  kernel     %v\n", err)
+	} else if latest, err := kc.Latest(ctx); err != nil {
+		fmt.Fprintf(stdout, "  kernel     %v\n", err)
+	} else if installed == "" || kernel.Newer(latest, installed) {
+		fmt.Fprintf(stdout, "  kernel     build %s waiting (installed: %s)\n", latest, orNone(installed))
+	} else {
+		fmt.Fprintf(stdout, "  kernel     build %s, up to date\n", installed)
+	}
 	if b, err := os.ReadFile("/usr/local/share/lxc-ui/release"); err == nil {
 		fmt.Fprintf(stdout, "  lxc-ui     %s installed\n", strings.TrimSpace(string(b)))
 	}
 	fmt.Fprintln(stdout, "  nothing installed; run lxcui-update run to apply what is switched on")
 	return 0
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "none recorded"
+	}
+	return s
+}
+
+func installedKernelTag() string {
+	b, err := os.ReadFile(kernel.TagFile)
+	if err != nil {
+		return ""
+	}
+	tag := strings.TrimSpace(string(b))
+	if kernel.ParseTag(tag) != nil {
+		return ""
+	}
+	return tag
+}
+
+// updateKernel installs the newest linux-lxcui build when it is newer than
+// the installed one. The download is verified (ML-DSA-87 + Ed25519 signed
+// manifest, release line, package digest) before pacman sees it, and an
+// older build than the installed one is refused.
+func updateKernel(ctx context.Context, stdout io.Writer) (bool, error) {
+	kc, err := kernel.NewClient()
+	if err != nil {
+		return false, err
+	}
+	latest, err := kc.Latest(ctx)
+	if err != nil {
+		return false, err
+	}
+	installed := installedKernelTag()
+	if installed != "" && !kernel.Newer(latest, installed) {
+		fmt.Fprintf(stdout, "  kernel     build %s, up to date\n", installed)
+		return false, nil
+	}
+	b, err := kc.Fetch(ctx, latest, installed)
+	if err != nil {
+		return false, err
+	}
+	pkg := filepath.Join("/var/cache/pacman/pkg", b.File)
+	if err := writeAtomic(pkg, b.Data, 0o644); err != nil {
+		return false, err
+	}
+	if _, err := (run.Exec{Log: stdout}).Run(ctx, run.Cmd{Name: "pacman", Args: []string{"-U", "--noconfirm", "--needed", pkg}}); err != nil {
+		return false, err
+	}
+	if err := writeAtomic(kernel.TagFile, []byte(b.Tag+"\n"), 0o644); err != nil {
+		return false, err
+	}
+	fmt.Fprintf(stdout, "  kernel     %s (build %s) installed, verified\n", b.Version, b.Tag)
+	return true, nil
 }
 
 func indent(s string) string {

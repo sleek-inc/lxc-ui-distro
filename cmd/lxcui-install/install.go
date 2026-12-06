@@ -23,6 +23,7 @@ import (
 	"github.com/sleek-inc/lxc-ui-distro/internal/disk"
 	"github.com/sleek-inc/lxc-ui-distro/internal/hw"
 	"github.com/sleek-inc/lxc-ui-distro/internal/install"
+	"github.com/sleek-inc/lxc-ui-distro/internal/kernel"
 	"github.com/sleek-inc/lxc-ui-distro/internal/mirrors"
 	"github.com/sleek-inc/lxc-ui-distro/internal/netcheck"
 	"github.com/sleek-inc/lxc-ui-distro/internal/pkgcheck"
@@ -213,6 +214,23 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "  ok    lxc-ui       %s: ML-DSA-87 and Ed25519 signatures, release line and every file verified\n", tag)
 
+	kc, err := kernel.NewClient()
+	if err != nil {
+		fmt.Fprintf(stderr, "install: %v\n", err)
+		return 1
+	}
+	ktag, err := kc.Latest(ctx)
+	if err != nil {
+		fmt.Fprintf(stderr, "install: %v\n", err)
+		return 1
+	}
+	kb, err := kc.Fetch(ctx, ktag, "")
+	if err != nil {
+		fmt.Fprintf(stderr, "install: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "  ok    kernel       %s (build %s): ML-DSA-87 and Ed25519 signatures, release line and package verified\n", kb.Version, kb.Tag)
+
 	if err := s.confirm(ctx, chosen, stdout); err != nil {
 		fmt.Fprintf(stderr, "install: %v; nothing was written\n", err)
 		return 1
@@ -230,6 +248,7 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 		SB:               s.report.SecureBoot,
 		Rel:              rel,
 		Kit:              kit,
+		Kernel:           kb,
 		Self:             self,
 		MirrorCandidates: liveCandidates(),
 		Log:              stdout,

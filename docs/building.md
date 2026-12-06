@@ -50,14 +50,43 @@ Things worth watching on the first runs:
 
 ## 3. The ML-DSA kernel
 
-```sh
-scripts/build-kernel.sh out/kernel        # as a normal user; pacman -S devtools base-devel
+Installs run `linux-lxcui`: Arch's own linux package, rebuilt so every
+module is signed with ML-DSA-87 by a throwaway key made for that build, and
+the kernel refuses unsigned modules. Arch's stock `linux` is not installed.
+
+CI builds and publishes it (`.github/workflows/kernel.yml`). Every six hours
+it compares the `linux` release in Arch's core repository with the published
+build; when they differ it builds that exact release (its git tag, never a
+testing commit), writes `SHA256SUMS` with a release line, signs it with the
+release key pair through LXC UI's `releasetool`, and deploys it to GitHub
+Pages:
+
+```
+https://sleek-inc.github.io/lxc-ui-distro/kernel/latest                 newest tag
+https://sleek-inc.github.io/lxc-ui-distro/kernel/<tag>/SHA256SUMS{,.mldsa87.sig,.ed25519.sig}
+https://sleek-inc.github.io/lxc-ui-distro/kernel/<tag>/linux-lxcui-<pkgver>-<pkgrel>-x86_64.pkg.tar.zst
 ```
 
-It writes the `linux-lxcui` packages and `build-measurement.txt` with the
-wall time and peak memory. That number decides whether small machines can
-rebuild their own kernel after each kernel update, or whether signed kernel
-packages should come from the build machine instead.
+Tags are build times in UTC, `vYYYYMMDD.HHMM.0`. The installer downloads the
+newest build over hybrid-only TLS before it touches the disk, checks both
+signatures, the release line and the package digest (`internal/kernel`),
+then installs it with `pacman -U`. The package has no OpenPGP signature;
+pacman's default `LocalFileSigLevel = Optional` accepts it, so the ML-DSA
+manifest is the check that counts. The installed system records the tag in
+`/var/lib/lxcui/kernel-tag`; with the Arch update switch on, `lxcui-update
+run` installs a newer build the same way and refuses an older one. `pacman
+-Syu` leaves the kernel alone, since it is in no repository.
+
+Only the kernel package is published: nothing builds out-of-tree modules, so
+the headers are not needed. A build is about 180 MB, well under Pages' 1 GB
+site limit; Pages' soft bandwidth limit is 100 GB a month.
+
+To build one by hand:
+
+```sh
+scripts/build-kernel.sh out/kernel        # as a normal user; pacman -S devtools base-devel pacman-contrib
+LXCUI_KERNEL_VERSION=7.3.7.arch1-1 scripts/build-kernel.sh out/kernel   # one exact release
+```
 
 ## Open items
 
@@ -65,7 +94,7 @@ packages should come from the build machine instead.
 |---|---|
 | ISO build | Works in CI: run 47566939038 on 2026-12-05 built lxcui-2026.12.05-x86_64.iso (1.03 GB) with a 32 MiB CIDATA FAT partition, and signed SHA256SUMS (both signatures checked again with OpenSSL 3.5.5). |
 | VM install | Not run yet; needs a machine with KVM. The initramfs SSH hook is the part most likely to need fixes. |
-| ML-DSA kernel | Builds in GitHub Actions (`kernel.yml`): run 47571338239 on 2026-12-05 built linux-lxcui 7.3.7.arch1-1 in 91 minutes on a 4 vCPU, 16 GB runner, peak process memory 3.1 GB, 6573 modules, each signed with ML-DSA-87 (checked in a module's PKCS#7 signature), MODULE_SIG_FORCE on, no signing key in the headers package. How installs get it is still to be decided; the installer installs Arch's stock `linux` until then. |
+| ML-DSA kernel | Builds in GitHub Actions (`kernel.yml`): run 47571338239 on 2026-12-05 built linux-lxcui 7.3.7.arch1-1 in 91 minutes on a 4 vCPU, 16 GB runner, peak process memory 3.1 GB, 6573 modules, each signed with ML-DSA-87 (checked in a module's PKCS#7 signature), MODULE_SIG_FORCE on, no signing key in the headers package. Installs get it from GitHub Pages, signed (section 3). |
 | LXC UI v0.3.0 | Released 2026-12-05 and live on https://sleek-inc.github.io/lxc-ui/. The installer fetches the newest release (never older than v0.3.0; `-lxc-ui v0.3.0` pins one). Verified from a home connection with the hybrid-only client on 2026-12-05: both signatures, the release line, every asset for amd64 and arm64, and the 13 kit files (`LXCUI_LIVE_NET=1 go test -run TestLive ./internal/release`). |
 | Distro tools auto-update | The switch exists; signed distro tool releases are not published yet, so it reports and skips. |
 | ISO signing | Set up 2026-12-05: the `iso` environment (main only) holds LXCUI_RELEASE_SIGNING_KEY, the LXC UI release key pair (fingerprint e19ac144155558a3adb329faaf2143ae). |

@@ -5,7 +5,7 @@
 Type = Package
 Operation = Upgrade
 Operation = Install
-Target = linux
+Target = linux-lxcui
 Target = mkinitcpio
 Target = systemd
 
