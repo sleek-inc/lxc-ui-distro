@@ -41,10 +41,11 @@ One Go binary, `lxcui-install`, does every step. It is also installed as
 ## Status
 
 Every step is written and unit-tested; the policy files are tested against
-real Arch packages in CI. Not yet run end to end: the ISO has not been built
-and nothing has been installed on a machine or VM, because that needs the
-build machine. See [docs/building.md](docs/building.md) for what to run
-there and what is still open.
+real Arch packages in CI. CI builds and signs the ISO monthly and the ML-DSA
+kernel whenever Arch releases a new linux. Unattended VM installs, with and
+without a TPM, run to first boot, which stops at the Cloudflare step when
+given a dummy token. See [docs/building.md](docs/building.md) for what is
+still open.
 
 ## Building
 
