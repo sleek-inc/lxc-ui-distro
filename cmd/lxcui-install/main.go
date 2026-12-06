@@ -34,6 +34,7 @@ var commands = []command{
 	{"pqc", "check that the post-quantum policy is still in force", runPQC},
 	{"update", "opt-in updates: status, check, run, set, resume", runUpdate},
 	{"mirrors", "probe the Arch mirrors and write a mirrorlist of hybrid post-quantum ones", runMirrors},
+	{"keyring", "fetch and check the newest root-signed keyring and keep it", runKeyring},
 	{"version", "print the version", func([]string, io.Writer, io.Writer) int { fmt.Println(version); return 0 }},
 }
 

@@ -138,3 +138,8 @@ gh secret set LXCUI_RELEASE_SIGNING_KEY --env iso -R sleek-inc/lxc-ui-distro \
 Then move the key file to offline backup. A new key pair is made with
 `go run ./internal/release/releasetool keygen DIR` in the lxc-ui repository,
 following its key rotation rules.
+
+Which release keys are trusted is set by the keyring that LXC UI's offline
+root signs (SLH-DSA-SHA2-256s + Ed25519; sleek-inc/lxc-ui
+`docs/root-key.md`). Its five public files go into
+`internal/release/keys/` here as well as in lxc-ui; see the README there.

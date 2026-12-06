@@ -158,19 +158,22 @@ func (s Sums) Check(name string, data []byte) error {
 type Client struct {
 	Base string
 	HTTP *http.Client
-	Keys *Keys
+	Keys KeySet
 	// MaxSize bounds any one download.
 	MaxSize int64
 }
 
-// NewClient returns a client on the hybrid-only TLS client with the
-// embedded keys.
-func NewClient() (*Client, error) {
-	k, err := EmbeddedKeys()
-	if err != nil {
-		return nil, err
+// NewClient returns a client on the hybrid-only TLS client that trusts
+// keys, or the keys built in when keys is nil. Truster.Trust finds the
+// keys of the newest keyring.
+func NewClient(keys KeySet) (*Client, error) {
+	if keys == nil {
+		var err error
+		if keys, err = BuiltIn(); err != nil {
+			return nil, err
+		}
 	}
-	return &Client{Base: DefaultBase, HTTP: pqtls.Client(5 * time.Minute), Keys: k, MaxSize: 256 << 20}, nil
+	return &Client{Base: DefaultBase, HTTP: pqtls.Client(5 * time.Minute), Keys: keys, MaxSize: 256 << 20}, nil
 }
 
 func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
@@ -200,7 +203,7 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
 func (c *Client) Get(ctx context.Context, path string) ([]byte, error) { return c.get(ctx, path) }
 
 // Manifest downloads dir's SHA256SUMS and both signatures, verifies them
-// with the embedded keys and requires the release line to name tag. It
+// with the trusted keys and requires the release line to name tag. It
 // returns the parsed sums and the manifest exactly as signed.
 func (c *Client) Manifest(ctx context.Context, dir, tag string) (Sums, []byte, error) {
 	sums, err := c.get(ctx, dir+"SHA256SUMS")

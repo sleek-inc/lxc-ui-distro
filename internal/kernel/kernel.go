@@ -74,14 +74,16 @@ type Client struct {
 	R *release.Client
 }
 
-// NewClient returns a client on the hybrid-only TLS client with the
-// embedded release keys.
-func NewClient() (*Client, error) {
-	k, err := release.EmbeddedKeys()
-	if err != nil {
-		return nil, err
+// NewClient returns a client on the hybrid-only TLS client that trusts
+// keys, or the release keys built in when keys is nil.
+func NewClient(keys release.KeySet) (*Client, error) {
+	if keys == nil {
+		var err error
+		if keys, err = release.BuiltIn(); err != nil {
+			return nil, err
+		}
 	}
-	return &Client{R: &release.Client{Base: DefaultBase, HTTP: pqtls.Client(15 * time.Minute), Keys: k, MaxSize: 512 << 20}}, nil
+	return &Client{R: &release.Client{Base: DefaultBase, HTTP: pqtls.Client(15 * time.Minute), Keys: keys, MaxSize: 512 << 20}}, nil
 }
 
 // Latest reads the newest build's tag.

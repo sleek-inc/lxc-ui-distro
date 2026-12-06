@@ -79,7 +79,7 @@ func (s *site) client(t *testing.T) *Client {
 	pool := x509.NewCertPool()
 	pool.AddCert(srv.Certificate())
 	hc.Transport.(*http.Transport).TLSClientConfig.RootCAs = pool
-	return &Client{R: &release.Client{Base: srv.URL + "/kernel", HTTP: hc, Keys: s.keys, MaxSize: 1 << 20}}
+	return &Client{R: &release.Client{Base: srv.URL + "/kernel", HTTP: hc, Keys: release.KeySet{s.keys}, MaxSize: 1 << 20}}
 }
 
 func TestFetchVerified(t *testing.T) {

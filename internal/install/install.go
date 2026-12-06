@@ -50,6 +50,9 @@ type Installer struct {
 	Kit    map[string][]byte
 	// Kernel is the verified linux-lxcui package.
 	Kernel *kernel.Build
+	// Keyring is the newest root-signed keyring, kept in the new system
+	// where lxc-uictl and lxcui-keyring read it; nil without a root.
+	Keyring *release.Keyring
 	// Self is this binary, copied into the new system.
 	Self string
 	// MirrorCandidates is the full pacman-mirrorlist, copied so the weekly
@@ -330,6 +333,21 @@ func (in *Installer) stepLXCUI(ctx context.Context) error {
 		{share + "/SHA256SUMS", 0o644, in.Rel.Raw},
 		{share + "/release", 0o644, []byte(in.Rel.Tag + "\n")},
 	}
+	if k := in.Keyring; k != nil {
+		writes = append(writes, struct {
+			p    string
+			mode os.FileMode
+			data []byte
+		}{release.KeptDir + "/" + release.KeyringSLHSigName, 0o644, k.SLHSig}, struct {
+			p    string
+			mode os.FileMode
+			data []byte
+		}{release.KeptDir + "/" + release.KeyringEdSigName, 0o644, k.EdSig}, struct {
+			p    string
+			mode os.FileMode
+			data []byte
+		}{release.KeptDir + "/" + release.KeyringName, 0o644, k.Raw})
+	}
 	for name, data := range in.Kit {
 		writes = append(writes, struct {
 			p    string
@@ -508,7 +526,7 @@ func (in *Installer) firstBootKey(ctx context.Context) error {
 var Services = []string{
 	"systemd-networkd.service", "systemd-resolved.service", "systemd-timesyncd.service",
 	"sshd.service", "tailscaled.service", "apparmor.service", "fstrim.timer",
-	"snapper-cleanup.timer", "lxcui-mirrors.timer", "lxcui-firstboot.service",
+	"snapper-cleanup.timer", "lxcui-mirrors.timer", "lxcui-keyring.timer", "lxcui-firstboot.service",
 }
 
 func (in *Installer) stepServices(ctx context.Context) error {
@@ -519,7 +537,7 @@ func (in *Installer) stepServices(ctx context.Context) error {
 	if err := in.write("/usr/local/bin/lxcui-install", 0o755, self); err != nil {
 		return err
 	}
-	for _, name := range []string{"lxcui-firstboot", "lxcui-update", "lxcui-mirrors", "lxcui-pqc"} {
+	for _, name := range []string{"lxcui-firstboot", "lxcui-update", "lxcui-mirrors", "lxcui-pqc", "lxcui-keyring"} {
 		p := in.path("/usr/local/bin/" + name)
 		_ = os.Remove(p)
 		if err := os.Symlink("lxcui-install", p); err != nil {

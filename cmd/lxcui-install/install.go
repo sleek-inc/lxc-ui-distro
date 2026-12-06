@@ -27,6 +27,7 @@ import (
 	"github.com/sleek-inc/lxc-ui-distro/internal/mirrors"
 	"github.com/sleek-inc/lxc-ui-distro/internal/netcheck"
 	"github.com/sleek-inc/lxc-ui-distro/internal/pkgcheck"
+	"github.com/sleek-inc/lxc-ui-distro/internal/pqtls"
 	"github.com/sleek-inc/lxc-ui-distro/internal/release"
 	"github.com/sleek-inc/lxc-ui-distro/internal/run"
 	"github.com/sleek-inc/lxc-ui-distro/internal/sshkey"
@@ -190,7 +191,17 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	rc, err := release.NewClient()
+	// Which release keys to trust: the newest keyring the offline root has
+	// signed, from this binary or the release site.
+	keys, ring, err := (&release.Truster{HTTP: pqtls.Client(time.Minute), Warn: stderr}).Trust(ctx)
+	if err != nil {
+		fmt.Fprintf(stderr, "install: %v\n", err)
+		return 1
+	}
+	if ring != nil {
+		fmt.Fprintf(stdout, "  ok    keyring      serial %d: SLH-DSA-SHA2-256s and Ed25519 signatures of the offline root verified\n", ring.Serial)
+	}
+	rc, err := release.NewClient(keys)
 	if err != nil {
 		fmt.Fprintf(stderr, "install: %v\n", err)
 		return 1
@@ -214,7 +225,7 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "  ok    lxc-ui       %s: ML-DSA-87 and Ed25519 signatures, release line and every file verified\n", tag)
 
-	kc, err := kernel.NewClient()
+	kc, err := kernel.NewClient(keys)
 	if err != nil {
 		fmt.Fprintf(stderr, "install: %v\n", err)
 		return 1
@@ -249,6 +260,7 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 		Rel:              rel,
 		Kit:              kit,
 		Kernel:           kb,
+		Keyring:          ring,
 		Self:             self,
 		MirrorCandidates: liveCandidates(),
 		Log:              stdout,

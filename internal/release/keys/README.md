@@ -17,3 +17,23 @@ SHA-256 over the ML-DSA key followed by the Ed25519 key:
 https://sleek-inc.github.io/lxc-ui/keys/ are for reference only; trust comes
 from these embedded copies. A build without both files fails closed on
 every release download.
+
+## The offline root
+
+Once the root exists (sleek-inc/lxc-ui, `docs/root-key.md`), five more
+public files live here, the same bytes as in LXC UI's
+`internal/release/keys/`:
+
+- `root-slhdsa-sha2-256s.pub`, `root-ed25519.pub`: the root, raw (64 and
+  32 bytes).
+- `KEYRING`, `KEYRING.slhdsa.sig`, `KEYRING.ed25519.sig`: the keyring the
+  root signed, listing the release key pairs to trust.
+
+With them, the installer and updater trust the release keys of the newest
+root-signed keyring (built in, kept in `/var/lib/lxc-ui/keyring/`, or from
+`https://sleek-inc.github.io/lxc-ui/keyring/`), never a lower serial, and
+the two release-key files above serve only builds without a root. SLH-DSA
+is checked with the system's OpenSSL. `lxcui-keyring.timer` refreshes the
+kept keyring daily, also with updates off, and lxc-uictl reads the same
+directory.
+

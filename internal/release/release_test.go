@@ -126,7 +126,7 @@ func client(t *testing.T, srv *httptest.Server, k *Keys) *Client {
 	pool := x509.NewCertPool()
 	pool.AddCert(srv.Certificate())
 	hc.Transport.(*http.Transport).TLSClientConfig.RootCAs = pool
-	return &Client{Base: srv.URL + "/lxc-ui", HTTP: hc, Keys: k, MaxSize: 1 << 20}
+	return &Client{Base: srv.URL + "/lxc-ui", HTTP: hc, Keys: KeySet{k}, MaxSize: 1 << 20}
 }
 
 func TestFetchVerified(t *testing.T) {
@@ -227,7 +227,7 @@ func TestNoEmbeddedKeysFailsClosed(t *testing.T) {
 	if _, err := EmbeddedKeys(); err == nil {
 		t.Skip("keys are embedded")
 	}
-	if _, err := NewClient(); err == nil {
+	if _, err := NewClient(nil); err == nil {
 		t.Fatal("client without keys")
 	}
 }
@@ -251,7 +251,7 @@ func TestLive(t *testing.T) {
 	if os.Getenv("LXCUI_LIVE_NET") == "" {
 		t.Skip("set LXCUI_LIVE_NET=1 to verify the live release site")
 	}
-	c, err := NewClient()
+	c, err := NewClient(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

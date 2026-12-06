@@ -58,6 +58,30 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 `},
+		{"lxcui-keyring.service", `# Written by lxcui-install. Fetches the newest keyring the offline root
+# signed, checks both root signatures, and keeps it where lxc-uictl reads
+# it, so a revoked release key stops being trusted even with updates off.
+[Unit]
+Description=Release keyring refresh
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/lxcui-keyring
+`},
+		{"lxcui-keyring.timer", `# Written by lxcui-install.
+[Unit]
+Description=Daily release keyring refresh
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=6h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+`},
 		{"lxcui-update.service", `# Written by lxcui-install. One run of the opt-in updater: snapshot,
 # update what is switched on, verify, and roll back on any failure.
 [Unit]

@@ -16,6 +16,8 @@ import (
 	"github.com/sleek-inc/lxc-ui-distro/internal/install"
 	"github.com/sleek-inc/lxc-ui-distro/internal/kernel"
 	"github.com/sleek-inc/lxc-ui-distro/internal/mirrors"
+	"github.com/sleek-inc/lxc-ui-distro/internal/pqtls"
+	"github.com/sleek-inc/lxc-ui-distro/internal/release"
 	"github.com/sleek-inc/lxc-ui-distro/internal/run"
 	"github.com/sleek-inc/lxc-ui-distro/internal/update"
 	"github.com/sleek-inc/lxc-ui-distro/internal/validate"
@@ -37,6 +39,8 @@ func runUpdate(args []string, stdout, stderr io.Writer) int {
 	u := &update.Updater{R: run.Exec{Log: stdout}, Root: "/", Log: stdout, TPM: hw.Detect("/").TPM2}
 	switch args[0] {
 	case "run":
+		// The keyring first: lxc-uictl upgrade, run below, reads the kept one.
+		trustedKeys(ctx, stdout)
 		u.Mirrors = func(ctx context.Context) error {
 			sel, _, err := probeMirrors(ctx, candidatesFile, 10)
 			if err != nil {
@@ -178,7 +182,7 @@ func updateCheck(ctx context.Context, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "  arch       %d package updates waiting:\n%s\n", strings.Count(strings.TrimSpace(string(out)), "\n")+1, indent(string(out)))
 	}
 	installed := installedKernelTag()
-	if kc, err := kernel.NewClient(); err != nil {
+	if kc, err := kernel.NewClient(trustedKeys(ctx, stdout)); err != nil {
 		fmt.Fprintf(stdout, "  kernel     %v\n", err)
 	} else if latest, err := kc.Latest(ctx); err != nil {
 		fmt.Fprintf(stdout, "  kernel     %v\n", err)
@@ -218,7 +222,7 @@ func installedKernelTag() string {
 // manifest, release line, package digest) before pacman sees it, and an
 // older build than the installed one is refused.
 func updateKernel(ctx context.Context, stdout io.Writer) (bool, error) {
-	kc, err := kernel.NewClient()
+	kc, err := kernel.NewClient(trustedKeys(ctx, stdout))
 	if err != nil {
 		return false, err
 	}
@@ -255,4 +259,39 @@ func indent(s string) string {
 		b.WriteString("             " + l + "\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// trustedKeys returns the keys of the newest keyring, keeping it where
+// lxc-uictl reads it, or nil (the keys built in) when that fails.
+func trustedKeys(ctx context.Context, w io.Writer) release.KeySet {
+	keys, _, err := (&release.Truster{HTTP: pqtls.Client(time.Minute), Kept: release.KeptDir, Warn: w}).Trust(ctx)
+	if err != nil {
+		fmt.Fprintf(w, "warning: keyring: %v; using the keys built into lxcui-install\n", err)
+		return nil
+	}
+	return keys
+}
+
+// runKeyring refreshes the kept keyring: lxcui-keyring.timer runs it daily,
+// whatever the update switches say, so a revoked release key stops being
+// trusted, by this tool and by lxc-uictl, even with updates off.
+func runKeyring(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 0 {
+		fmt.Fprintln(stderr, "usage: lxcui-keyring")
+		return 2
+	}
+	_, ring, err := (&release.Truster{HTTP: pqtls.Client(time.Minute), Kept: release.KeptDir, Warn: stderr}).Trust(context.Background())
+	if err != nil {
+		fmt.Fprintf(stderr, "lxcui-keyring: %v\n", err)
+		return 1
+	}
+	if ring == nil {
+		fmt.Fprintln(stdout, "this build has no root key; the release key built in is trusted")
+		return 0
+	}
+	fmt.Fprintf(stdout, "keyring serial %d kept in %s, trusting:\n", ring.Serial, release.KeptDir)
+	for _, k := range ring.Keys {
+		fmt.Fprintf(stdout, "  %s\n", k.Fingerprint())
+	}
+	return 0
 }
