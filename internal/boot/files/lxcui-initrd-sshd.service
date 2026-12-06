@@ -2,6 +2,7 @@
 # disk over the network. It stops when the initramfs hands over.
 [Unit]
 Description=OpenSSH for disk unlock (post-quantum only)
+StartLimitIntervalSec=0
 DefaultDependencies=no
 Wants=systemd-networkd.service
 After=systemd-networkd.service
@@ -12,6 +13,7 @@ ConditionPathExists=/etc/initrd-release
 [Service]
 ExecStart=/usr/bin/sshd -D -e -f /etc/ssh/sshd_config
 Restart=on-failure
+RestartSec=2
 
 [Install]
 WantedBy=sysinit.target

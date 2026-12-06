@@ -73,7 +73,7 @@ func TestPassphraseFiles(t *testing.T) {
 	}
 	m := paths(fs)
 	ak := m["/etc/lxcui/initrd/authorized_keys"]
-	if ak.Mode != 0o600 || !strings.Contains(ak.Content, `restrict,command="/usr/bin/systemd-tty-ask-password-agent --query" ssh-mldsa44-ed25519 `) || strings.Contains(ak.Content, "from=") {
+	if ak.Mode != 0o600 || !strings.Contains(ak.Content, `restrict,pty,command="/usr/bin/systemd-tty-ask-password-agent --query" ssh-mldsa44-ed25519 `) || strings.Contains(ak.Content, "from=") {
 		t.Errorf("authorized_keys: %+v", ak)
 	}
 	nw := m["/etc/lxcui/initrd/10-lxcui.network"].Content

@@ -113,7 +113,9 @@ func InitrdAuthorizedKeys(keys []string) (string, error) {
 				break
 			}
 		}
-		fmt.Fprintf(&b, "restrict,command=\"/usr/bin/systemd-tty-ask-password-agent --query\" %s\n", strings.Join(fields, " "))
+		// restrict turns everything off, including the pty; the password
+		// agent asks on a terminal, so pty is turned back on.
+		fmt.Fprintf(&b, "restrict,pty,command=\"/usr/bin/systemd-tty-ask-password-agent --query\" %s\n", strings.Join(fields, " "))
 	}
 	return b.String(), nil
 }

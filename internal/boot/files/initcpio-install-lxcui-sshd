@@ -38,9 +38,11 @@ build() {
     add_symlink /etc/systemd/system/sysinit.target.wants/systemd-networkd.service /usr/lib/systemd/system/systemd-networkd.service
     add_symlink /etc/systemd/system/sysinit.target.wants/lxcui-initrd-sshd.service /usr/lib/systemd/system/lxcui-initrd-sshd.service
 
-    # Accounts sshd and networkd run as.
-    printf '%s\n' 'systemd-network:x:192:192:systemd Network Management:/:/usr/bin/nologin' >>"$BUILDROOT/etc/passwd"
-    printf '%s\n' 'systemd-network:x:192:' >>"$BUILDROOT/etc/group"
+    # Accounts networkd and sshd run as. Arch's OpenSSH separates
+    # privileges as nobody; without it sshd exits at once.
+    printf '%s\n' 'systemd-network:x:192:192:systemd Network Management:/:/usr/bin/nologin' \
+        'nobody:x:65534:65534:Kernel Overflow User:/:/usr/bin/nologin' >>"$BUILDROOT/etc/passwd"
+    printf '%s\n' 'systemd-network:x:192:' 'nobody:x:65534:' >>"$BUILDROOT/etc/group"
 }
 
 help() {
