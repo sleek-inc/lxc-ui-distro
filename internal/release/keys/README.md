@@ -20,14 +20,20 @@ every release download.
 
 ## The offline root
 
-Once the root exists (sleek-inc/lxc-ui, `docs/root-key.md`), five more
-public files live here, the same bytes as in LXC UI's
+The root was made offline on 2026-12-09 (sleek-inc/lxc-ui,
+`docs/root-key.md`, `scripts/root-first.sh`). Root fingerprint, the first
+16 bytes of SHA-256 over the SLH-DSA key followed by the Ed25519 key:
+
+    42792a8affe7fc31d48d841640c15ab9
+
+Five more public files live here, the same bytes as in LXC UI's
 `internal/release/keys/`:
 
 - `root-slhdsa-sha2-256s.pub`, `root-ed25519.pub`: the root, raw (64 and
   32 bytes).
 - `KEYRING`, `KEYRING.slhdsa.sig`, `KEYRING.ed25519.sig`: the keyring the
-  root signed, listing the release key pairs to trust.
+  root signed, listing the release key pairs to trust. Keyring 1 lists
+  e19ac144155558a3adb329faaf2143ae.
 
 With them, the installer and updater trust the release keys of the newest
 root-signed keyring (built in, kept in `/var/lib/lxc-ui/keyring/`, or from
