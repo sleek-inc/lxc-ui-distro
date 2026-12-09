@@ -17,6 +17,9 @@ sign() { # KEY IN OUT [CONTEXT]
 	[[ -z "${4:-}" ]] || o=(-pkeyopt "context-string:$4")
 	openssl pkeyutl -sign -inkey "$1" -rawin -in "$2" -out "$3" "${o[@]}"
 }
+same() { # A B: the two files have the same bytes (the archlinux image has no cmp)
+	[[ "$(openssl dgst -sha256 -r <"$1")" == "$(openssl dgst -sha256 -r <"$2")" ]]
+}
 expect() { # ok|fail DESC CMD...
 	local want="$1" desc="$2" got=ok
 	shift 2
@@ -95,9 +98,13 @@ cp "${t}/good"/* "${t}/site/v0.1.0/"
 export LXCUI_VERIFY_RELEASE_DIR="${t}/site"
 inside() { (cd "$1" && shift && "$@"); }
 expect ok "no arguments: the latest release is fetched and verified" inside "${t}/get" bash "${v}"
-expect ok "the fetched ISO is in the folder" cmp "${t}/get/lxcui-v0.1.0-x86_64.iso" "${t}/good/lxcui-v0.1.0-x86_64.iso"
+expect ok "the fetched ISO is in the folder" same "${t}/get/lxcui-v0.1.0-x86_64.iso" "${t}/good/lxcui-v0.1.0-x86_64.iso"
+# $1 is for the inner bash to expand.
+# shellcheck disable=SC2016
 expect ok "piped into bash, as get.sh is" inside "${t}/pipe" bash -c 'bash <"$1"' _ "${v}"
 head -c "$(($(wc -c <"${v}") / 2))" "${v}" >"${t}/half.sh"
+# $1 is for the inner bash to expand.
+# shellcheck disable=SC2016
 expect fail "a script cut off in transit runs nothing" inside "${t}/cut" bash -c 'bash <"$1"' _ "${t}/half.sh"
 expect fail "and leaves the folder empty" test -n "$(ls -A "${t}/cut")"
 
