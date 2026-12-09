@@ -277,13 +277,15 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "\ninstall failed: %v\n", err)
 		return 1
 	}
+	if in.RecoveryKey != "" {
+		fmt.Fprintf(stdout, "\nThe disk recovery key is shown on the local console (tty1) only, not on the serial console or in the install log.\n")
+	}
 	// The log is written before the recovery key is shown, so it never
 	// holds the key.
 	if err := writeInstallLog(*target, logBuf.Bytes()); err != nil {
 		fmt.Fprintf(stderr, "warning: install log: %v\n", err)
 	}
 	if in.RecoveryKey != "" {
-		fmt.Fprintf(stdout, "\nThe disk recovery key is shown on the local console (tty1) only, not on the serial console or in the install log.\n")
 		fmt.Fprintf(console, "\nDisk recovery key, shown once. Write it down; it unlocks the disk if the %s fails:\n\n    %s\n\n",
 			unlockName(s.report.Unlock), in.RecoveryKey)
 	}
