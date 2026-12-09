@@ -324,3 +324,39 @@ func TestLXCUIUpgradeFailureNamesTheCheck(t *testing.T) {
 		t.Fatalf("pause reason %q does not name the check", why)
 	}
 }
+
+func TestKnownBreakageHoldsArch(t *testing.T) {
+	root := system(t, []string{"arch", "lxc_ui"}, "never")
+	rec := recorder()
+	kernelRan := false
+	u := &Updater{R: rec, Root: root,
+		Kernel: func(context.Context) (bool, error) { kernelRan = true; return false, nil },
+		Hazards: func(context.Context) ([]string, error) {
+			return []string{"sqlite 3.55.0-1 with cowsql 1.15.9-1: Incus cannot start"}, nil
+		},
+	}
+	var log strings.Builder
+	u.Log = &log
+	if err := u.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	all := strings.Join(rec.Lines(), "\n")
+	if strings.Contains(all, "pacman -Syu") || kernelRan {
+		t.Error("Arch or kernel updated despite a known breakage")
+	}
+	if !strings.Contains(all, "lxc-uictl upgrade") {
+		t.Error("other switches should still run")
+	}
+	if !strings.Contains(log.String(), "held back: sqlite 3.55.0-1") || u.Paused() != "" {
+		t.Errorf("log %q, paused %q", log.String(), u.Paused())
+	}
+}
+
+func TestHazardCheckFailureRollsBack(t *testing.T) {
+	root := system(t, []string{"arch"}, "never")
+	u := &Updater{R: recorder(), Root: root, Kernel: noKernel,
+		Hazards: func(context.Context) ([]string, error) { return nil, errors.New("pacman -Sy: no mirror") }}
+	if err := u.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "package check") || u.Paused() == "" {
+		t.Fatalf("got %v, paused %q", err, u.Paused())
+	}
+}

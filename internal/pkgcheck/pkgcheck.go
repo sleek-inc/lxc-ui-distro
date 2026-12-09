@@ -23,6 +23,66 @@ var Minimums = map[string]string{
 	"incus":     "7.0",
 }
 
+// Breakage is a pair of repository versions known to break the system: Pkg
+// at From or newer together with With at Upto or older.
+type Breakage struct {
+	Pkg, From  string
+	With, Upto string
+	Why        string
+}
+
+// Broken lists the known breakages. Validate stops an install that would
+// get one, and the updater holds Arch updates back while the mirrors offer
+// one, so neither leaves a machine whose Incus cannot start.
+var Broken = []Breakage{
+	// Arch moved sqlite to 3.55.0 on 2026-12-09; with cowsql 1.15.9 incusd
+	// aborts at start in vfsWalWrite (Assertion 'frame != NULL'). Seen on
+	// a fresh install; sqlite 3.54.1 with the same cowsql starts fine.
+	{Pkg: "sqlite", From: "3.55.0", With: "cowsql", Upto: "1.15.9",
+		Why: "Incus cannot start: incusd aborts in cowsql (vfsWalWrite assertion)"},
+}
+
+// Hazards returns the known breakages the repositories' versions match.
+// db selects the databases, such as "--config", conf or "--dbpath", dir;
+// they must already be refreshed.
+func Hazards(ctx context.Context, run Run, db ...string) ([]string, error) {
+	var found []string
+	for _, b := range Broken {
+		pv, err := repoVersion(ctx, run, db, b.Pkg)
+		if err != nil {
+			return nil, err
+		}
+		wv, err := repoVersion(ctx, run, db, b.With)
+		if err != nil {
+			return nil, err
+		}
+		if pv == "" || wv == "" {
+			continue
+		}
+		c1, err := vercmp(ctx, run, pv, b.From)
+		if err != nil {
+			return nil, err
+		}
+		c2, err := vercmp(ctx, run, wv, b.Upto)
+		if err != nil {
+			return nil, err
+		}
+		if c1 >= 0 && c2 <= 0 {
+			found = append(found, fmt.Sprintf("%s %s with %s %s: %s", b.Pkg, pv, b.With, wv, b.Why))
+		}
+	}
+	return found, nil
+}
+
+// repoVersion is the version the repositories offer, or "" if none does.
+func repoVersion(ctx context.Context, run Run, db []string, name string) (string, error) {
+	out, err := run(ctx, "pacman", append(append([]string(nil), db...), "-Si", name)...)
+	if err != nil {
+		return "", nil
+	}
+	return field(out, "Version"), nil
+}
+
 // Run runs a command and returns its standard output.
 type Run func(ctx context.Context, name string, args ...string) ([]byte, error)
 
@@ -65,6 +125,13 @@ func Check(ctx context.Context, run Run, config string) error {
 		if cmp < 0 {
 			problems = append(problems, fmt.Sprintf("%s %s is older than %s", name, v, Minimums[name]))
 		}
+	}
+	hz, err := Hazards(ctx, run, "--config", config)
+	if err != nil {
+		problems = append(problems, err.Error())
+	}
+	for _, h := range hz {
+		problems = append(problems, h+"; installing now would fail at first boot, so wait until Arch ships a fix")
 	}
 	if len(problems) > 0 {
 		return fmt.Errorf("%s", strings.Join(problems, "; "))

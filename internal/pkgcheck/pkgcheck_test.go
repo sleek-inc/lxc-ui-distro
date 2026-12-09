@@ -43,3 +43,39 @@ func TestCheck(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestKnownBreakage(t *testing.T) {
+	base := map[string]string{"openssh": "10.6p2-1", "tailscale": "1.106.4-1", "incus": "7.7.0-1"}
+	cmps := map[string]string{"10.6p2 10.6p2": "0", "1.106.4 1.106": "1", "7.7.0 7.0": "1"}
+	with := func(sqlite, cowsql string, extra map[string]string) Run {
+		v := map[string]string{"sqlite": sqlite, "cowsql": cowsql}
+		for k, x := range base {
+			v[k] = x
+		}
+		c := map[string]string{}
+		for k, x := range cmps {
+			c[k] = x
+		}
+		for k, x := range extra {
+			c[k] = x
+		}
+		return fake(v, c)
+	}
+	bad := with("3.55.0-1", "1.15.9-1", map[string]string{"3.55.0 3.55.0": "0", "1.15.9 1.15.9": "0"})
+	err := Check(context.Background(), bad, "/etc/pacman.conf")
+	if err == nil || !strings.Contains(err.Error(), "sqlite 3.55.0-1 with cowsql 1.15.9-1: Incus cannot start") || !strings.Contains(err.Error(), "first boot") {
+		t.Fatalf("got %v", err)
+	}
+	for name, r := range map[string]Run{
+		"old sqlite":   with("3.54.1-1", "1.15.9-1", map[string]string{"3.54.1 3.55.0": "-1", "1.15.9 1.15.9": "0"}),
+		"fixed cowsql": with("3.55.0-1", "1.15.10-1", map[string]string{"3.55.0 3.55.0": "0", "1.15.10 1.15.9": "1"}),
+	} {
+		if err := Check(context.Background(), r, "/etc/pacman.conf"); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	hz, err := Hazards(context.Background(), bad, "--dbpath", "/tmp/db")
+	if err != nil || len(hz) != 1 {
+		t.Fatalf("Hazards with --dbpath: %v %v", hz, err)
+	}
+}

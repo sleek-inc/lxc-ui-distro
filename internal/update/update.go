@@ -60,6 +60,10 @@ type Updater struct {
 	// one is published. The verify and PQC checks that end every run then
 	// use the new binary.
 	Tools func(context.Context) error
+	// Hazards reports known-bad package combinations the mirrors offer
+	// (pkgcheck.Broken). While there is one, the Arch and kernel updates
+	// wait instead of installing a system that would fail its checks.
+	Hazards func(context.Context) ([]string, error)
 	// TPM reports whether the TPM can unlock the disk, which is what
 	// allows an unattended reboot.
 	TPM bool
@@ -156,7 +160,16 @@ func (u *Updater) apply(ctx context.Context) (kernel bool, err error) {
 			return false, fmt.Errorf("mirror probe: %w", err)
 		}
 	}
-	if u.on("arch") {
+	var hazards []string
+	if u.on("arch") && u.Hazards != nil {
+		if hazards, err = u.Hazards(ctx); err != nil {
+			return false, fmt.Errorf("package check: %w", err)
+		}
+		for _, h := range hazards {
+			u.logf("  arch       held back: %s; waiting for fixed packages", h)
+		}
+	}
+	if u.on("arch") && len(hazards) == 0 {
 		args := []string{"-Syu", "--noconfirm"}
 		var held []string
 		for sw, pkg := range singlePackages {
@@ -178,7 +191,7 @@ func (u *Updater) apply(ctx context.Context) (kernel bool, err error) {
 		if kernel, err = u.Kernel(ctx); err != nil {
 			return false, fmt.Errorf("kernel: %w", err)
 		}
-	} else {
+	} else if !u.on("arch") {
 		for _, sw := range []string{"tailscale", "cloudflared"} {
 			if u.on(sw) {
 				if err := u.single(ctx, singlePackages[sw]); err != nil {

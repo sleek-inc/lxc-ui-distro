@@ -17,6 +17,7 @@ import (
 	"github.com/sleek-inc/lxc-ui-distro/internal/install"
 	"github.com/sleek-inc/lxc-ui-distro/internal/kernel"
 	"github.com/sleek-inc/lxc-ui-distro/internal/mirrors"
+	"github.com/sleek-inc/lxc-ui-distro/internal/pkgcheck"
 	"github.com/sleek-inc/lxc-ui-distro/internal/pqtls"
 	"github.com/sleek-inc/lxc-ui-distro/internal/release"
 	"github.com/sleek-inc/lxc-ui-distro/internal/run"
@@ -56,6 +57,7 @@ func runUpdate(args []string, stdout, stderr io.Writer) int {
 		}
 		u.Kernel = func(ctx context.Context) (bool, error) { return updateKernel(ctx, stdout) }
 		u.Tools = func(ctx context.Context) error { return updateTools(ctx, stdout) }
+		u.Hazards = packageHazards
 		if err := u.Run(ctx); err != nil {
 			fmt.Fprintf(stderr, "lxcui-update: %v\n", err)
 			return 1
@@ -177,6 +179,13 @@ func updateCheck(ctx context.Context, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "lxcui-update: %v\n", err)
 		return 1
 	}
+	if hz, err := pkgcheck.Hazards(ctx, pkgcheck.Exec, "--dbpath", tmp); err != nil {
+		fmt.Fprintf(stdout, "  arch       package check: %v\n", err)
+	} else {
+		for _, h := range hz {
+			fmt.Fprintf(stdout, "  arch       held back: %s; run waits for fixed packages\n", h)
+		}
+	}
 	out, _ := ex.Run(ctx, run.Cmd{Name: "pacman", Args: []string{"-Qu", "--dbpath", tmp}})
 	lines := strings.Fields(strings.TrimSpace(string(out)))
 	if len(lines) == 0 {
@@ -210,6 +219,24 @@ func updateCheck(ctx context.Context, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintln(stdout, "  nothing installed; run lxcui-update run to apply what is switched on")
 	return 0
+}
+
+// packageHazards refreshes a private copy of the sync databases, so the
+// system's own stay where the installed packages are, and reports known-bad
+// combinations the mirrors offer.
+func packageHazards(ctx context.Context) ([]string, error) {
+	tmp, err := update.PacmanDBDir("/var/tmp", "lxcui-hazard-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	if err := os.Symlink("/var/lib/pacman/local", filepath.Join(tmp, "local")); err != nil {
+		return nil, err
+	}
+	if _, err := (run.Exec{}).Run(ctx, run.Cmd{Name: "pacman", Args: []string{"-Sy", "--dbpath", tmp, "--logfile", "/dev/null"}}); err != nil {
+		return nil, err
+	}
+	return pkgcheck.Hazards(ctx, pkgcheck.Exec, "--dbpath", tmp)
 }
 
 func orNone(s string) string {
