@@ -1,6 +1,6 @@
-# Arch LXC UI distro
+# LXC UI OS
 
-An Arch Linux image that installs [LXC UI](https://github.com/sleek-inc/lxc-ui)
+LXC UI OS is based on Arch Linux. It is one image that installs [LXC UI](https://github.com/sleek-inc/lxc-ui)
 on bare metal or a VM, with post-quantum hybrid key exchange enforced on every
 network path the system owns.
 
@@ -20,13 +20,18 @@ therefore needs a network.
 
 ## Download and verify
 
-Releases are on the [releases page](https://github.com/sleek-inc/lxc-ui-distro/releases).
-Download the ISO, `SHA256SUMS`, both `.sig` files and `verify-iso.sh` into
-one folder and run:
+One command downloads the latest ISO into the current folder and checks it:
 
 ```sh
-bash verify-iso.sh lxcui-vX.Y.Z-x86_64.iso
+curl -fsSL https://sleek-inc.github.io/lxc-ui-distro/get.sh | bash
 ```
+
+If the ISO of the latest release is already in the folder, it is not
+downloaded again, only checked. `get.sh` is
+[scripts/verify-iso.sh](scripts/verify-iso.sh). Every release on the
+[releases page](https://github.com/sleek-inc/lxc-ui-distro/releases) also
+carries it: with the ISO, `SHA256SUMS` and both `.sig` files in one folder,
+`bash verify-iso.sh lxcui-vX.Y.Z-x86_64.iso` checks that ISO.
 
 With OpenSSL 3.5 or newer it checks the whole chain: the offline root key
 (built into the script) signs the release keyring with SLH-DSA-SHA2-256s and

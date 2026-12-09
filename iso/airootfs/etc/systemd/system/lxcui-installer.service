@@ -1,7 +1,7 @@
 # The installer, on tty1. With an answers file it runs unattended; without
 # one it asks on this console. Output also goes to the serial console.
 [Unit]
-Description=Arch LXC UI installer
+Description=LXC UI OS installer
 Wants=network-online.target lxcui-cidata.service pacman-init.service
 # cloud-init-network writes the instance's cloud-config. Not cloud-init.target
 # or cloud-final: both are ordered after multi-user.target, which wants this

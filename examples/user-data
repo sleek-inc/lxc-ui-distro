@@ -1,5 +1,5 @@
 #cloud-config
-# Install answers for the Arch LXC UI distro. Put this file on the stick's
+# Install answers for the LXC UI OS. Put this file on the stick's
 # CIDATA partition as "user-data", or pass it as cloud-init user-data on a VM.
 # Every value below is an example. Fields you leave out are asked at the
 # console only when there is no answers file at all; with this file present

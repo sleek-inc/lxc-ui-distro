@@ -1,8 +1,14 @@
-Arch LXC UI @TAG@: one ISO for bare metal and VMs that installs Arch Linux with LXC UI, post-quantum key exchange on every network path the system owns.
+LXC UI OS @TAG@: one ISO for bare metal and VMs that installs Arch Linux with LXC UI, post-quantum key exchange on every network path the system owns.
 
 ## Check the ISO first
 
-Download the ISO, `SHA256SUMS`, both `.sig` files and `verify-iso.sh` from this release into one folder, then run:
+One command downloads the latest ISO into the current folder and checks it. An ISO already in the folder is only checked:
+
+```
+curl -fsSL https://sleek-inc.github.io/lxc-ui-distro/get.sh | bash
+```
+
+To check this release by hand, download the ISO, `SHA256SUMS`, both `.sig` files and `verify-iso.sh` from it into one folder, then run:
 
 ```
 bash verify-iso.sh lxcui-@TAG@-x86_64.iso

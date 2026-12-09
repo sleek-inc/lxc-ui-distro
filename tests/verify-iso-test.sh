@@ -87,6 +87,37 @@ sed -i 's/^serial 1$/serial 2/' "${t}/badring/KEYRING"
 expect fail "a keyring changed after signing" env LXCUI_VERIFY_KEYRING_DIR="${t}/badring" bash "${v}" "${t}/good/lxcui-v0.1.0-x86_64.iso"
 expect fail "a root that does not match the fingerprint" env LXCUI_VERIFY_TEST_FP=00000000000000000000000000000000 bash "${v}" "${t}/good/lxcui-v0.1.0-x86_64.iso"
 
+# No arguments: download the latest release into the current folder, then
+# check it. The release comes from a local folder laid out like GitHub Pages.
+mkdir -p "${t}/site/v0.1.0" "${t}/get" "${t}/have" "${t}/havebad" "${t}/pipe" "${t}/cut"
+echo v0.1.0 >"${t}/site/latest"
+cp "${t}/good"/* "${t}/site/v0.1.0/"
+export LXCUI_VERIFY_RELEASE_DIR="${t}/site"
+inside() { (cd "$1" && shift && "$@"); }
+expect ok "no arguments: the latest release is fetched and verified" inside "${t}/get" bash "${v}"
+expect ok "the fetched ISO is in the folder" cmp "${t}/get/lxcui-v0.1.0-x86_64.iso" "${t}/good/lxcui-v0.1.0-x86_64.iso"
+expect ok "piped into bash, as get.sh is" inside "${t}/pipe" bash -c 'bash <"$1"' _ "${v}"
+head -c "$(($(wc -c <"${v}") / 2))" "${v}" >"${t}/half.sh"
+expect fail "a script cut off in transit runs nothing" inside "${t}/cut" bash -c 'bash <"$1"' _ "${t}/half.sh"
+expect fail "and leaves the folder empty" test -n "$(ls -A "${t}/cut")"
+
+# An ISO already in the folder is checked, not fetched: the site has none.
+mkdir -p "${t}/noiso/v0.1.0"
+echo v0.1.0 >"${t}/noiso/latest"
+cp "${t}/good"/SHA256SUMS* "${t}/noiso/v0.1.0/"
+cp "${t}/good/lxcui-v0.1.0-x86_64.iso" "${t}/have/"
+expect ok "an ISO already in the folder is checked, not fetched" inside "${t}/have" env LXCUI_VERIFY_RELEASE_DIR="${t}/noiso" bash "${v}"
+cp "${t}/tampered/lxcui-v0.1.0-x86_64.iso" "${t}/havebad/"
+expect fail "a changed ISO already in the folder" inside "${t}/havebad" env LXCUI_VERIFY_RELEASE_DIR="${t}/noiso" bash "${v}"
+
+mkdir -p "${t}/badlatest" "${t}/strangersite/v0.1.0" "${t}/get2" "${t}/get3"
+echo '../v0.1.0' >"${t}/badlatest/latest"
+expect fail "a latest file that does not name a version" inside "${t}/get2" env LXCUI_VERIFY_RELEASE_DIR="${t}/badlatest" bash "${v}"
+echo v0.1.0 >"${t}/strangersite/latest"
+cp "${t}/stranger"/* "${t}/strangersite/v0.1.0/"
+expect fail "a site whose manifest no listed key signed" inside "${t}/get3" env LXCUI_VERIFY_RELEASE_DIR="${t}/strangersite" bash "${v}"
+unset LXCUI_VERIFY_RELEASE_DIR
+
 unset LXCUI_VERIFY_TEST_ROOT LXCUI_VERIFY_TEST_FP LXCUI_VERIFY_KEYRING_DIR
 expect ok "the real keyring on GitHub Pages verifies under the real root" bash "${v}" --keyring
 expect fail "the real root does not accept the test keyring" env LXCUI_VERIFY_KEYRING_DIR="${t}/ring" bash "${v}" --keyring

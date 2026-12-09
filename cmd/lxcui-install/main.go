@@ -1,4 +1,4 @@
-// Command lxcui-install installs the Arch LXC UI distro.
+// Command lxcui-install installs the LXC UI OS.
 //
 // One binary does every step. It is also installed under other names, and
 // the name it is started as picks the step, so lxcui-validate is the same as

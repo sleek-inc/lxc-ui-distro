@@ -16,7 +16,7 @@ trap 'rm -rf "${tmp}"' EXIT
 img="${tmp}/cidata.img"
 mkfs.fat -C -n CIDATA "${img}" $((32 * 1024)) >/dev/null
 cat >"${tmp}/README.txt" <<'TXT'
-Arch LXC UI installer: answers partition.
+LXC UI OS installer: answers partition.
 
 Put your answers here in a file named user-data, starting with the line
 #cloud-config. With a user-data file present the install runs unattended;

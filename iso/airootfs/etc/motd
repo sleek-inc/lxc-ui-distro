@@ -1,2 +1,2 @@
-Arch LXC UI installer. The installer runs on tty1; this console is for
+LXC UI OS installer. The installer runs on tty1; this console is for
 looking around. Logs: journalctl -u lxcui-installer

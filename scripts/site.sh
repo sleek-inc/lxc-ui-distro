@@ -6,6 +6,11 @@
 # built into this checkout before it is kept; a part that does not verify
 # stops the deploy. A part never published yet (no latest file) is skipped.
 #
+# It also puts scripts/verify-iso.sh at the site's root as get.sh, the one
+# command that downloads the latest ISO and checks it:
+#
+#   curl -fsSL https://sleek-inc.github.io/lxc-ui-distro/get.sh | bash
+#
 #   scripts/site.sh OUTDIR PART...      PART: kernel or releases
 set -euo pipefail
 
@@ -44,3 +49,6 @@ for part in "$@"; do
 	(cd "${here}" && go run ./scripts/sitecheck "${dir}" "${tag}" "${required[@]}")
 	printf '%s\n' "${tag}" >"${out}/${part}/latest"
 done
+
+mkdir -p "${out}"
+install -m 0644 "${here}/scripts/verify-iso.sh" "${out}/get.sh"
