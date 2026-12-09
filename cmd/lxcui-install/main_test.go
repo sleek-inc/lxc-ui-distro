@@ -40,3 +40,13 @@ func TestAnswersCommand(t *testing.T) {
 		}
 	}
 }
+
+// The release asset and the updater's staged copy run under other names.
+func TestDispatchOtherNames(t *testing.T) {
+	for _, name := range []string{"/tmp/lxcui-install_linux_amd64", "/usr/local/bin/.lxcui-install.next", "lxcui-install"} {
+		var out, errb strings.Builder
+		if code := dispatch([]string{name, "version"}, &out, &errb); code != 0 {
+			t.Errorf("%s version: code %d, stderr %q", name, code, errb.String())
+		}
+	}
+}

@@ -45,8 +45,10 @@ func main() {
 func dispatch(argv []string, stdout, stderr io.Writer) int {
 	name := filepath.Base(argv[0])
 	args := argv[1:]
-	if sub, ok := strings.CutPrefix(name, "lxcui-"); ok && sub != "install" {
-		// Started as lxcui-<step>.
+	if sub, ok := strings.CutPrefix(name, "lxcui-"); ok && !strings.HasPrefix(sub, "install") {
+		// Started as lxcui-<step>. lxcui-install itself, and names that
+		// begin with it such as the release asset lxcui-install_linux_amd64,
+		// take the command as their first argument.
 		return runNamed(sub, args, stdout, stderr)
 	}
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
