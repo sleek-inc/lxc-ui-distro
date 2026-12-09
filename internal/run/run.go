@@ -58,7 +58,10 @@ func (e Exec) Run(ctx context.Context, c Cmd) ([]byte, error) {
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
-		return out.Bytes(), fmt.Errorf("%s: %v: %s", c, err, strings.TrimSpace(errb.String()))
+		if msg := strings.TrimSpace(errb.String()); msg != "" {
+			return out.Bytes(), fmt.Errorf("%s: %v: %s", c, err, msg)
+		}
+		return out.Bytes(), fmt.Errorf("%s: %v", c, err)
 	}
 	return out.Bytes(), nil
 }
@@ -71,7 +74,8 @@ func Chroot(root string, c Cmd) Cmd {
 }
 
 // Recorder records commands instead of running them, and answers with
-// canned output keyed by the command's text.
+// canned output keyed by the command's text. A command with an error also
+// returns its output, as Exec does.
 type Recorder struct {
 	Cmds    []Cmd
 	Outputs map[string]string
@@ -82,7 +86,7 @@ type Recorder struct {
 func (r *Recorder) Run(_ context.Context, c Cmd) ([]byte, error) {
 	r.Cmds = append(r.Cmds, c)
 	if err := r.Errors[c.String()]; err != nil {
-		return nil, err
+		return []byte(r.Outputs[c.String()]), err
 	}
 	return []byte(r.Outputs[c.String()]), nil
 }

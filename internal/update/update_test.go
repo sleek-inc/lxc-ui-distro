@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/sleek-inc/lxc-ui-distro/internal/install"
 	"github.com/sleek-inc/lxc-ui-distro/internal/run"
@@ -75,11 +76,16 @@ func TestRunArchHoldsSwitchedOffPackages(t *testing.T) {
 func TestFailureRollsBackAndPauses(t *testing.T) {
 	root := system(t, []string{"arch"}, "never")
 	rec := recorder()
-	rec.Errors["/usr/local/sbin/lxc-uictl verify"] = errors.New("18/19 passed")
+	rec.Errors["/usr/local/sbin/lxc-uictl verify"] = errors.New("/usr/local/sbin/lxc-uictl verify: exit status 1")
+	rec.Outputs["/usr/local/sbin/lxc-uictl verify"] = verifyOut
 	u := &Updater{R: rec, Root: root, Kernel: func(context.Context) (bool, error) { return true, nil }}
 	err := u.Run(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "rolled back") {
 		t.Fatalf("got %v", err)
+	}
+	want := "lxc-uictl verify: 18 passed, 1 failed; FAIL edge listeners: tcp 0.0.0.0:5355 held by systemd-resolved; run lxc-uictl verify for details"
+	if why := u.Paused(); !strings.HasSuffix(why, " "+want) || strings.Contains(why, "\n") {
+		t.Fatalf("pause reason %q, want it to end with %q", why, want)
 	}
 	if !strings.Contains(strings.Join(rec.Lines(), "\n"), "snapper -c root undochange 41..42") {
 		t.Error("no undochange")
@@ -263,5 +269,58 @@ func TestPacmanDBDirIsReachable(t *testing.T) {
 	}
 	if fi.Mode().Perm() != 0o755 {
 		t.Fatalf("mode %v, want 0755", fi.Mode().Perm())
+	}
+}
+
+// verifyOut is what lxc-uictl verify prints, on standard output, when one
+// check fails.
+const verifyOut = `host
+  ok    kernel
+  ok    apparmor
+edge
+  FAIL  edge listeners: tcp 0.0.0.0:5355 held by systemd-resolved
+  ok    tunnel
+
+host          2/2
+edge          1/2
+18 passed, 1 failed
+`
+
+func TestUictlFailedNamesTheChecks(t *testing.T) {
+	exit := errors.New("/usr/local/sbin/lxc-uictl verify: exit status 1")
+	long := strings.Repeat("é", 150)
+	many := "  FAIL  a: 1\n  FAIL  b: 2\n  FAIL  c: 3\n  FAIL  d: " + long + "\n  FAIL  e: 5\n15 passed, 5 failed\n"
+	upgrade := "fetch         v0.4.1\nFAIL          verification failed after the upgrade (18 passed, 1 failed; newly failing: kit files)\nrollback      v0.4.0 restored\n"
+	for _, c := range []struct {
+		name, cmd, out, want string
+	}{
+		{"one", "verify", verifyOut, "lxc-uictl verify: 18 passed, 1 failed; FAIL edge listeners: tcp 0.0.0.0:5355 held by systemd-resolved; run lxc-uictl verify for details"},
+		{"many", "verify", many, "lxc-uictl verify: 15 passed, 5 failed; FAIL a: 1; FAIL b: 2; FAIL c: 3; and 2 more; run lxc-uictl verify for details"},
+		{"no output", "verify", "", "lxc-uictl verify failed (/usr/local/sbin/lxc-uictl verify: exit status 1); run lxc-uictl verify for details"},
+		{"FAILED is not FAIL", "verify", "FAILED to connect\n", "lxc-uictl verify failed (/usr/local/sbin/lxc-uictl verify: exit status 1); run lxc-uictl verify for details"},
+		{"upgrade", "upgrade", upgrade, "lxc-uictl upgrade: 18 passed, 1 failed; FAIL verification failed after the upgrade (18 passed, 1 failed; newly failing: kit files); run lxc-uictl upgrade for details"},
+	} {
+		got := uictlFailed(c.cmd, []byte(c.out), exit).Error()
+		if got != c.want {
+			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
+		}
+	}
+	got := uictlFailed("verify", []byte("  FAIL  d: "+long+"\n"), exit).Error()
+	if !utf8.ValidString(got) || strings.Contains(got, long) || !strings.Contains(got, "…") {
+		t.Errorf("long detail not clipped cleanly: %q", got)
+	}
+}
+
+func TestLXCUIUpgradeFailureNamesTheCheck(t *testing.T) {
+	root := system(t, []string{"lxc_ui"}, "never")
+	rec := recorder()
+	rec.Errors["/usr/local/sbin/lxc-uictl upgrade"] = errors.New("/usr/local/sbin/lxc-uictl upgrade: exit status 1")
+	rec.Outputs["/usr/local/sbin/lxc-uictl upgrade"] = "FAIL          verification failed after the upgrade (18 passed, 1 failed; newly failing: kit files)\n"
+	u := &Updater{R: rec, Root: root, Kernel: noKernel}
+	if err := u.Run(context.Background()); err == nil {
+		t.Fatal("upgrade failure not reported")
+	}
+	if why := u.Paused(); !strings.Contains(why, "newly failing: kit files") {
+		t.Fatalf("pause reason %q does not name the check", why)
 	}
 }

@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sleek-inc/lxc-ui-distro/internal/install"
 	"github.com/sleek-inc/lxc-ui-distro/internal/pqc"
@@ -277,13 +278,61 @@ func (u *Updater) lxcui(ctx context.Context) error {
 		u.logf("  lxc-ui     skipped: %s predates signed releases on a post-quantum host", tag)
 		return nil
 	}
-	_, err = u.sh(ctx, "/usr/local/sbin/lxc-uictl", "upgrade")
-	return err
+	if out, err := u.sh(ctx, "/usr/local/sbin/lxc-uictl", "upgrade"); err != nil {
+		return uictlFailed("upgrade", out, err)
+	}
+	return nil
+}
+
+var tallyRE = regexp.MustCompile(`\d+ passed, \d+ failed`)
+
+// uictlFailed names what failed in an lxc-uictl run. lxc-uictl reports its
+// checks on standard output and exits 1, so the error alone says only
+// "exit status 1"; the reason recorded with a pause must name the checks.
+func uictlFailed(cmd string, out []byte, err error) error {
+	var fails []string
+	tally := ""
+	for _, l := range strings.Split(string(out), "\n") {
+		t := strings.TrimSpace(l)
+		if rest, ok := strings.CutPrefix(t, "FAIL"); ok && (rest == "" || rest[0] == ' ' || rest[0] == '\t') {
+			if rest = strings.TrimSpace(rest); rest != "" {
+				fails = append(fails, clip(rest, 200))
+			}
+		}
+		if m := tallyRE.FindString(t); m != "" {
+			tally = m
+		}
+	}
+	hint := "run lxc-uictl " + cmd + " for details"
+	if len(fails) == 0 {
+		return fmt.Errorf("lxc-uictl %s failed (%v); %s", cmd, err, hint)
+	}
+	more := ""
+	if len(fails) > 3 {
+		more = fmt.Sprintf("; and %d more", len(fails)-3)
+		fails = fails[:3]
+	}
+	if tally != "" {
+		tally += "; "
+	}
+	return fmt.Errorf("lxc-uictl %s: %sFAIL %s%s; %s", cmd, tally, strings.Join(fails, "; FAIL "), more, hint)
+}
+
+// clip keeps one line of at most n bytes, cut at a rune boundary.
+func clip(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + "…"
 }
 
 func (u *Updater) check(ctx context.Context) error {
-	if _, err := u.sh(ctx, "/usr/local/sbin/lxc-uictl", "verify"); err != nil {
-		return fmt.Errorf("lxc-uictl verify: %w", err)
+	if out, err := u.sh(ctx, "/usr/local/sbin/lxc-uictl", "verify"); err != nil {
+		return uictlFailed("verify", out, err)
 	}
 	if f := pqc.Failed(pqc.Check(ctx, u.R, u.Root)); len(f) > 0 {
 		var m []string
