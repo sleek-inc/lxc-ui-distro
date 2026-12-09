@@ -61,14 +61,15 @@ func TestKnownBreakage(t *testing.T) {
 		}
 		return fake(v, c)
 	}
-	bad := with("3.55.0-1", "1.15.9-1", map[string]string{"3.55.0 3.55.0": "0", "1.15.9 1.15.9": "0"})
+	bad := with("3.55.0-1", "1.15.9-1", map[string]string{"3.55.0 3.55.0": "0", "1.15.9-1 1.15.9-1": "0"})
 	err := Check(context.Background(), bad, "/etc/pacman.conf")
 	if err == nil || !strings.Contains(err.Error(), "sqlite 3.55.0-1 with cowsql 1.15.9-1: Incus cannot start") || !strings.Contains(err.Error(), "first boot") {
 		t.Fatalf("got %v", err)
 	}
 	for name, r := range map[string]Run{
-		"old sqlite":   with("3.54.1-1", "1.15.9-1", map[string]string{"3.54.1 3.55.0": "-1", "1.15.9 1.15.9": "0"}),
-		"fixed cowsql": with("3.55.0-1", "1.15.10-1", map[string]string{"3.55.0 3.55.0": "0", "1.15.10 1.15.9": "1"}),
+		"old sqlite":      with("3.54.1-1", "1.15.9-1", map[string]string{"3.54.1 3.55.0": "-1", "1.15.9-1 1.15.9-1": "0"}),
+		"fixed cowsql":    with("3.55.0-1", "1.15.10-1", map[string]string{"3.55.0 3.55.0": "0", "1.15.10-1 1.15.9-1": "1"}),
+		"patched rebuild": with("3.55.0-1", "1.15.9-2", map[string]string{"3.55.0 3.55.0": "0", "1.15.9-2 1.15.9-1": "1"}),
 	} {
 		if err := Check(context.Background(), r, "/etc/pacman.conf"); err != nil {
 			t.Errorf("%s: %v", name, err)

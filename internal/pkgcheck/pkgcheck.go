@@ -38,7 +38,9 @@ var Broken = []Breakage{
 	// Arch moved sqlite to 3.55.0 on 2026-12-09; with cowsql 1.15.9 incusd
 	// aborts at start in vfsWalWrite (Assertion 'frame != NULL'). Seen on
 	// a fresh install; sqlite 3.54.1 with the same cowsql starts fine.
-	{Pkg: "sqlite", From: "3.55.0", With: "cowsql", Upto: "1.15.9",
+	// Upto names the release, so Arch's 1.15.9-2 with the upstream fix
+	// (cowsql PR, page written before its frame header) lifts the hold.
+	{Pkg: "sqlite", From: "3.55.0", With: "cowsql", Upto: "1.15.9-1",
 		Why: "Incus cannot start: incusd aborts in cowsql (vfsWalWrite assertion)"},
 }
 
@@ -153,9 +155,11 @@ func field(out []byte, name string) string {
 
 // vercmp compares full package versions (epoch:version-rel) with the
 // minimum, which has no release, so 1.106.4-1 >= 1.106.
+// A bound that has a release itself, such as 1.15.9-1, is compared with
+// the full version, so a rebuild with a fix (1.15.9-2) counts as newer.
 func vercmp(ctx context.Context, run Run, have, min string) (int, error) {
 	ver := have
-	if i := strings.LastIndexByte(ver, '-'); i > 0 {
+	if i := strings.LastIndexByte(ver, '-'); i > 0 && !strings.Contains(min, "-") {
 		ver = ver[:i]
 	}
 	out, err := run(ctx, "vercmp", ver, min)
