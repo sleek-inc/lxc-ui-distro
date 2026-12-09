@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Tests scripts/verify-iso.sh with real OpenSSL (3.5 or newer): a test root,
+# keyring and release key made here, one good release and each way it can
+# be wrong, then the real published keyring under the real root.
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")/.." && pwd)"
+v="${here}/scripts/verify-iso.sh"
+t="$(mktemp -d)"
+trap 'rm -rf "${t}"' EXIT
+fails=0
+
+raw() { openssl pkey -in "$1" -pubout -outform DER | tail -c "$2"; }
+b64() { base64 -w0 <"$1"; }
+sign() { # KEY IN OUT [CONTEXT]
+	local o=()
+	[[ -z "${4:-}" ]] || o=(-pkeyopt "context-string:$4")
+	openssl pkeyutl -sign -inkey "$1" -rawin -in "$2" -out "$3" "${o[@]}"
+}
+expect() { # ok|fail DESC CMD...
+	local want="$1" desc="$2" got=ok
+	shift 2
+	"$@" >"${t}/out" 2>&1 || got=fail
+	if [[ "${got}" == "${want}" ]]; then
+		echo "  ok    ${desc}"
+	else
+		echo "  FAIL  ${desc} (wanted ${want}, got ${got})"
+		sed 's/^/        /' "${t}/out"
+		fails=$((fails + 1))
+	fi
+}
+
+mkdir -p "${t}/root" "${t}/ring" "${t}/rel" "${t}/other"
+openssl genpkey -algorithm SLH-DSA-SHA2-256s -out "${t}/root/slh.pem"
+openssl genpkey -algorithm ED25519 -out "${t}/root/ed.pem"
+raw "${t}/root/slh.pem" 64 >"${t}/root/root-slhdsa-sha2-256s.pub"
+raw "${t}/root/ed.pem" 32 >"${t}/root/root-ed25519.pub"
+fp="$(cat "${t}/root/root-slhdsa-sha2-256s.pub" "${t}/root/root-ed25519.pub" | sha256sum | cut -c1-32)"
+
+relkey() { # DIR
+	openssl genpkey -algorithm ML-DSA-87 -out "$1/m.pem"
+	openssl genpkey -algorithm ED25519 -out "$1/e.pem"
+	raw "$1/m.pem" 2592 >"$1/m.raw"
+	raw "$1/e.pem" 32 >"$1/e.raw"
+	echo "key $(cat "$1/m.raw" "$1/e.raw" | sha256sum | cut -c1-32) $(b64 "$1/m.raw") $(b64 "$1/e.raw")"
+}
+{
+	echo "sleek-inc release keyring v1"
+	echo "serial 1"
+	relkey "${t}/rel"
+} >"${t}/ring/KEYRING"
+relkey "${t}/other" >/dev/null
+sign "${t}/root/slh.pem" "${t}/ring/KEYRING" "${t}/ring/KEYRING.slhdsa.sig" sleek-inc/keyring/v1
+sign "${t}/root/ed.pem" "${t}/ring/KEYRING" "${t}/ring/KEYRING.ed25519.sig"
+
+release() { # DIR VERSION SIGNERDIR
+	mkdir -p "$1"
+	head -c 4096 /dev/urandom >"$1/lxcui-$2-x86_64.iso"
+	{
+		(cd "$1" && sha256sum "lxcui-$2-x86_64.iso")
+		printf '%s  release\n' "$(printf '%s\n' "$2" | sha256sum | cut -c1-64)"
+	} >"$1/SHA256SUMS"
+	sign "$3/m.pem" "$1/SHA256SUMS" "$1/SHA256SUMS.mldsa87.sig" sleek-inc/release/v1
+	sign "$3/e.pem" "$1/SHA256SUMS" "$1/SHA256SUMS.ed25519.sig"
+}
+release "${t}/good" v0.1.0 "${t}/rel"
+release "${t}/stranger" v0.1.0 "${t}/other"
+
+export LXCUI_VERIFY_TEST_ROOT="${t}/root" LXCUI_VERIFY_TEST_FP="${fp}" LXCUI_VERIFY_KEYRING_DIR="${t}/ring"
+expect ok "a good release verifies to the root" bash "${v}" "${t}/good/lxcui-v0.1.0-x86_64.iso"
+expect fail "a manifest from a key the keyring does not list" bash "${v}" "${t}/stranger/lxcui-v0.1.0-x86_64.iso"
+
+cp -r "${t}/good" "${t}/renamed"
+mv "${t}/renamed/lxcui-v0.1.0-x86_64.iso" "${t}/renamed/lxcui-v0.2.0-x86_64.iso"
+expect fail "an ISO renamed to a newer version (the release line names another)" bash "${v}" "${t}/renamed/lxcui-v0.2.0-x86_64.iso"
+
+cp -r "${t}/good" "${t}/tampered"
+printf 'x' >>"${t}/tampered/lxcui-v0.1.0-x86_64.iso"
+expect fail "a changed ISO" bash "${v}" "${t}/tampered/lxcui-v0.1.0-x86_64.iso"
+
+cp -r "${t}/good" "${t}/edsig"
+cp "${t}/stranger/SHA256SUMS.ed25519.sig" "${t}/edsig/"
+expect fail "an Ed25519 signature from another key" bash "${v}" "${t}/edsig/lxcui-v0.1.0-x86_64.iso"
+
+cp -r "${t}/ring" "${t}/badring"
+sed -i 's/^serial 1$/serial 2/' "${t}/badring/KEYRING"
+expect fail "a keyring changed after signing" env LXCUI_VERIFY_KEYRING_DIR="${t}/badring" bash "${v}" "${t}/good/lxcui-v0.1.0-x86_64.iso"
+expect fail "a root that does not match the fingerprint" env LXCUI_VERIFY_TEST_FP=00000000000000000000000000000000 bash "${v}" "${t}/good/lxcui-v0.1.0-x86_64.iso"
+
+unset LXCUI_VERIFY_TEST_ROOT LXCUI_VERIFY_TEST_FP LXCUI_VERIFY_KEYRING_DIR
+expect ok "the real keyring on GitHub Pages verifies under the real root" bash "${v}" --keyring
+expect fail "the real root does not accept the test keyring" env LXCUI_VERIFY_KEYRING_DIR="${t}/ring" bash "${v}" --keyring
+
+((fails == 0)) || { echo "verify-iso: ${fails} case(s) failed"; exit 1; }
+echo "verify-iso: every case passed (OpenSSL $(openssl version | cut -d' ' -f2))"

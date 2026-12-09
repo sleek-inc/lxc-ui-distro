@@ -35,6 +35,34 @@ jobs:
       - name: Shellcheck
         run: shellcheck scripts/*.sh tests/*.sh iso/profiledef.sh iso/airootfs/usr/local/bin/lxcui-cidata internal/boot/files/initcpio-install-lxcui-sshd
 
+  # What is published on this repository's Pages site today verifies with
+  # the release keys built into this checkout (scripts/site.sh, which the
+  # kernel and release workflows run before every deploy).
+  site:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Live site verifies
+        run: scripts/site.sh "${RUNNER_TEMP}/site" kernel releases && find "${RUNNER_TEMP}/site" -type f | sort
+
+  # The one-command ISO check, against a test root and every way a
+  # release can be wrong, then against the real keyring on GitHub Pages.
+  verify-iso:
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: pacman -Syu --noconfirm --needed openssl curl >/dev/null && openssl version
+      - run: tests/verify-iso-test.sh
+
   # The policy files against real Arch packages: sshd -t and sshd -T with
   # the drop-in, an ssh-mldsa44-ed25519 key, and OpenSSL with openssl.cnf
   # accepting a hybrid mirror and refusing a classical one.

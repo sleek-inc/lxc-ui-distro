@@ -55,6 +55,10 @@ type Updater struct {
 	// reports whether it did. The kernel is not in Arch's repositories,
 	// so pacman -Syu leaves it alone; it moves with the Arch switch.
 	Kernel func(context.Context) (bool, error)
+	// Tools installs a newer signed release of the distro's own tools, if
+	// one is published. The verify and PQC checks that end every run then
+	// use the new binary.
+	Tools func(context.Context) error
 	// TPM reports whether the TPM can unlock the disk, which is what
 	// allows an unattended reboot.
 	TPM bool
@@ -182,13 +186,18 @@ func (u *Updater) apply(ctx context.Context) (kernel bool, err error) {
 			}
 		}
 	}
+	if u.on("distro") {
+		if u.Tools == nil {
+			return kernel, errors.New("distro tools update not wired")
+		}
+		if err := u.Tools(ctx); err != nil {
+			return kernel, fmt.Errorf("distro tools: %w", err)
+		}
+	}
 	if u.on("lxc_ui") {
 		if err := u.lxcui(ctx); err != nil {
 			return kernel, err
 		}
-	}
-	if u.on("distro") {
-		u.logf("  distro     skipped: signed distro tool releases are not published yet")
 	}
 	return kernel, nil
 }

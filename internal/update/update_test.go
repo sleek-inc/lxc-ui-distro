@@ -208,3 +208,44 @@ func TestKernelFailureRollsBack(t *testing.T) {
 		t.Fatalf("got %v, paused %q", err, u.Paused())
 	}
 }
+
+func TestDistroToolsBeforeLXCUI(t *testing.T) {
+	root := system(t, []string{"distro", "lxc_ui"}, "never")
+	rec := recorder()
+	var order []string
+	u := &Updater{R: rec, Root: root, Kernel: noKernel, Tools: func(context.Context) error {
+		order = append(order, "tools")
+		if strings.Contains(strings.Join(rec.Lines(), "\n"), "lxc-uictl upgrade") {
+			t.Error("LXC UI upgraded before the distro tools")
+		}
+		return nil
+	}}
+	if err := u.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(order) != 1 || !strings.Contains(strings.Join(rec.Lines(), "\n"), "lxc-uictl upgrade") {
+		t.Fatalf("tools ran %d times; commands: %v", len(order), rec.Lines())
+	}
+}
+
+func TestDistroToolsFailureRollsBack(t *testing.T) {
+	root := system(t, []string{"distro"}, "never")
+	rec := recorder()
+	u := &Updater{R: rec, Root: root, Kernel: noKernel, Tools: func(context.Context) error {
+		return errors.New("SHA256SUMS: Ed25519 signature invalid")
+	}}
+	err := u.Run(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "distro tools: SHA256SUMS") || u.Paused() == "" {
+		t.Fatalf("got %v, paused %q", err, u.Paused())
+	}
+	if !strings.Contains(strings.Join(rec.Lines(), "\n"), "undochange") {
+		t.Errorf("no rollback: %v", rec.Lines())
+	}
+}
+
+func TestDistroToolsNotWired(t *testing.T) {
+	root := system(t, []string{"distro"}, "never")
+	if err := (&Updater{R: recorder(), Root: root, Kernel: noKernel}).Run(context.Background()); err == nil {
+		t.Fatal("ran with the distro switch on and nothing to update it")
+	}
+}

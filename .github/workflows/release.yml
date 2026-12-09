@@ -1,0 +1,181 @@
+name: release
+
+# A release of the distro: the installer ISO and lxcui-install, the one
+# binary behind every lxcui-* tool, built once and signed together.
+#
+# Releasing is a commit to main that changes VERSION. This workflow then
+# builds from that commit, signs SHA256SUMS with the release key (from the
+# root-signed keyring) using LXC UI's release tool at a fixed release,
+# verifies the result with the keys built into this checkout, publishes
+# lxcui-install and the signed manifest on GitHub Pages (where installed
+# systems' lxcui-update fetches it over hybrid ML-KEM TLS), and finally
+# creates the GitHub release with the ISO and creates the tag.
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  SITE: https://sleek-inc.github.io/lxc-ui-distro
+  LXCUI_SIGNER: v0.4.0
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: test -z "$(gofmt -l .)" && go vet ./... && go test -count=1 ./...
+
+  build:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    # The signing key is a secret of the iso environment, limited to main.
+    environment: iso
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # The version must be new: no such tag, and newer than what Pages
+      # serves, so a release never goes backwards.
+      - name: Version
+        id: version
+        run: |
+          set -euo pipefail
+          tag="$(tr -d '[:space:]' <VERSION)"
+          [[ "${tag}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "VERSION is not vMAJOR.MINOR.PATCH: ${tag}" >&2; exit 1; }
+          if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then echo "tag ${tag} exists already" >&2; exit 1; fi
+          code="$(curl -sS -o /tmp/latest -w '%{http_code}' "${SITE}/releases/latest")"
+          if [[ "${code}" == 200 ]]; then
+            live="$(tr -d '[:space:]' </tmp/latest)"
+            newest="$(printf '%s\n%s\n' "${live#v}" "${tag#v}" | sort -V | tail -n 1)"
+            [[ "${newest}" == "${tag#v}" && "${live}" != "${tag}" ]] || { echo "${tag} is not newer than the published ${live}" >&2; exit 1; }
+          elif [[ "${code}" != 404 ]]; then
+            echo "releases/latest: HTTP ${code}" >&2; exit 1
+          fi
+          echo "tag=${tag}" >>"${GITHUB_OUTPUT}"
+
+      - name: Build the ISO and lxcui-install
+        env:
+          LXCUI_VERSION: ${{ steps.version.outputs.tag }}
+        run: scripts/build-iso.sh --docker "${RUNNER_TEMP}/out"
+
+      - name: Manifest
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          cd "${RUNNER_TEMP}/out"
+          rm -f ./*.sha256
+          ls -l
+          [[ "$(./lxcui-install_linux_amd64 version)" == "${TAG}" ]] || { echo "lxcui-install does not report ${TAG}" >&2; exit 1; }
+          {
+            sha256sum "lxcui-${TAG}-x86_64.iso" lxcui-install_linux_amd64
+            printf '%s  release\n' "$(printf '%s\n' "${TAG}" | sha256sum | cut -c1-64)"
+          } | sort -k2 >SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          cache: false
+
+      - name: Sign
+        env:
+          LXCUI_RELEASE_SIGNING_KEY: ${{ secrets.LXCUI_RELEASE_SIGNING_KEY }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ -n "${LXCUI_RELEASE_SIGNING_KEY}" ]] || { echo "LXCUI_RELEASE_SIGNING_KEY is not set: a release is never unsigned" >&2; exit 1; }
+          git clone --depth 1 --branch "${LXCUI_SIGNER}" https://github.com/sleek-inc/lxc-ui "${RUNNER_TEMP}/lxc-ui"
+          (cd "${RUNNER_TEMP}/lxc-ui" && go run ./internal/release/releasetool sign "${TAG}" "${RUNNER_TEMP}/out")
+
+      # Checked again with this checkout's own keys, the ones the installed
+      # system trusts: both signatures, the release line, both files.
+      - name: Verify
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: go run ./scripts/sitecheck "${RUNNER_TEMP}/out" "${TAG}" "lxcui-${TAG}-x86_64.iso" lxcui-install_linux_amd64
+
+      - name: Site
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          dir="${RUNNER_TEMP}/site/releases/${TAG}"
+          mkdir -p "${dir}"
+          cp "${RUNNER_TEMP}"/out/{lxcui-install_linux_amd64,SHA256SUMS,SHA256SUMS.mldsa87.sig,SHA256SUMS.ed25519.sig} "${dir}/"
+          printf '%s\n' "${TAG}" >"${RUNNER_TEMP}/site/releases/latest"
+          go run ./scripts/sitecheck "${dir}" "${TAG}" lxcui-install_linux_amd64
+          scripts/site.sh "${RUNNER_TEMP}/site" kernel
+          find "${RUNNER_TEMP}/site" -type f | sort
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: ${{ runner.temp }}/site
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/out/
+          retention-days: 7
+
+  pages:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  github-release:
+    needs: [build, pages]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/out
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          sed "s/@TAG@/${TAG}/g" docs/release-notes.md >"${RUNNER_TEMP}/notes.md"
+          cd "${RUNNER_TEMP}/out"
+          gh release create "${TAG}" --repo "${GITHUB_REPOSITORY}" --target "${GITHUB_SHA}" \
+            --title "${TAG}" --notes-file "${RUNNER_TEMP}/notes.md" \
+            "lxcui-${TAG}-x86_64.iso" lxcui-install_linux_amd64 \
+            SHA256SUMS SHA256SUMS.mldsa87.sig SHA256SUMS.ed25519.sig \
+            "${GITHUB_WORKSPACE}/scripts/verify-iso.sh"

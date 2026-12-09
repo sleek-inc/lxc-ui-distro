@@ -23,11 +23,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: kernel
+  group: pages
   cancel-in-progress: false
 
 env:
   SITE: https://sleek-inc.github.io/lxc-ui-distro
+  # LXC UI's release tool signs, from a fixed release rather than its main
+  # branch, so a change there cannot change what signs here.
+  LXCUI_SIGNER: v0.4.0
 
 jobs:
   check:
@@ -99,6 +102,10 @@ jobs:
     runs-on: ubuntu-24.04
     environment: iso
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: linux-lxcui
@@ -136,13 +143,18 @@ jobs:
           TAG: ${{ steps.manifest.outputs.tag }}
         run: |
           set -euo pipefail
-          git clone --depth 1 https://github.com/sleek-inc/lxc-ui "${RUNNER_TEMP}/lxc-ui"
+          git clone --depth 1 --branch "${LXCUI_SIGNER}" https://github.com/sleek-inc/lxc-ui "${RUNNER_TEMP}/lxc-ui"
           cd "${RUNNER_TEMP}/lxc-ui"
           go run ./internal/release/releasetool sign "${TAG}" "${RUNNER_TEMP}/site/kernel/${TAG}"
           # The tag file goes in last, after the build it names is complete.
           printf '%s\n' "${TAG}" >"${RUNNER_TEMP}/site/kernel/latest"
           cat "${RUNNER_TEMP}/build/build-measurement.txt" || true
           find "${RUNNER_TEMP}/site" -type f | sort
+
+      # A Pages deploy replaces the whole site: put the distro tools
+      # release back, verified, so this deploy does not take it down.
+      - name: Keep the distro tools release
+        run: scripts/site.sh "${RUNNER_TEMP}/site" releases
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

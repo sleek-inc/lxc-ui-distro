@@ -17,6 +17,7 @@ if [[ "${1:-}" == "--docker" ]]; then
 	out="$(realpath -m "${1:-${here}/out}")"
 	mkdir -p "${out}"
 	exec docker run --rm --privileged \
+		-e LXCUI_VERSION -e LXCUI_GO_TAGS -e SOURCE_DATE_EPOCH \
 		-v "${here}:/src:ro" -v "${out}:/out" \
 		archlinux:latest bash -c '
 			set -euo pipefail
@@ -36,7 +37,10 @@ for tool in mkarchiso go xorriso mkfs.fat mcopy; do
 done
 
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "${here}" log -1 --format=%ct 2>/dev/null || date +%s)}"
-version="$(date --date="@${SOURCE_DATE_EPOCH}" +%Y.%m.%d)"
+# A release build names its version (LXCUI_VERSION=v0.1.0); other builds
+# are named by date.
+version="${LXCUI_VERSION:-$(date --date="@${SOURCE_DATE_EPOCH}" +%Y.%m.%d)}"
+[[ "${version}" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+|[0-9]{4}\.[0-9]{2}\.[0-9]{2})$ ]] || { echo "build-iso: bad version ${version}" >&2; exit 1; }
 label="LXCUI_$(date --date="@${SOURCE_DATE_EPOCH}" +%Y%m)"
 
 # The profile, with the freshly built installer in it.
@@ -54,5 +58,7 @@ mkarchiso -v -w "${work}/work" -o "${work}/iso" "${work}/profile"
 iso="$(ls "${work}"/iso/*.iso)"
 
 "${here}/scripts/add-cidata.sh" "${iso}" "${out}/lxcui-${version}-x86_64.iso"
+# The same lxcui-install, for the installed system's distro tools updates.
+install -m 0755 "${work}/profile/airootfs/usr/local/bin/lxcui-install" "${out}/lxcui-install_linux_amd64"
 (cd "${out}" && sha256sum "lxcui-${version}-x86_64.iso" >"lxcui-${version}-x86_64.iso.sha256")
 echo "build-iso: ${out}/lxcui-${version}-x86_64.iso"

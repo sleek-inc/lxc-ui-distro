@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Puts back the parts of this repository's GitHub Pages site that another
+# workflow published. A Pages deploy replaces the whole site, so the kernel
+# workflow and the release workflow each rebuild the other's part from the
+# live site before they deploy. Every part is verified with the release keys
+# built into this checkout before it is kept; a part that does not verify
+# stops the deploy. A part never published yet (no latest file) is skipped.
+#
+#   scripts/site.sh OUTDIR PART...      PART: kernel or releases
+set -euo pipefail
+
+SITE="${SITE:-https://sleek-inc.github.io/lxc-ui-distro}"
+here="$(cd "$(dirname "$0")/.." && pwd)"
+out="$1"
+shift
+
+for part in "$@"; do
+	case "${part}" in
+	kernel) required_re='^linux-lxcui-.*\.pkg\.tar\.zst$' ;;
+	releases) required_re='^lxcui-install_linux_amd64$' ;;
+	*) echo "site: unknown part ${part}" >&2; exit 2 ;;
+	esac
+	code="$(curl -sS -o "${RUNNER_TEMP:-/tmp}/latest" -w '%{http_code}' "${SITE}/${part}/latest")"
+	if [[ "${code}" == 404 ]]; then
+		echo "site: ${part}: nothing published yet"
+		continue
+	fi
+	[[ "${code}" == 200 ]] || { echo "site: ${part}/latest: HTTP ${code}" >&2; exit 1; }
+	tag="$(tr -d '[:space:]' <"${RUNNER_TEMP:-/tmp}/latest")"
+	[[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "site: ${part}/latest names ${tag:-nothing}" >&2; exit 1; }
+	dir="${out}/${part}/${tag}"
+	mkdir -p "${dir}"
+	for f in SHA256SUMS SHA256SUMS.mldsa87.sig SHA256SUMS.ed25519.sig; do
+		curl -fsS -o "${dir}/${f}" "${SITE}/${part}/${tag}/${f}"
+	done
+	required=()
+	while read -r _ name; do
+		if [[ "${name}" =~ ${required_re} ]]; then
+			curl -fsS -o "${dir}/${name}" "${SITE}/${part}/${tag}/${name}"
+			required+=("${name}")
+		fi
+	done <"${dir}/SHA256SUMS"
+	[[ "${#required[@]}" -eq 1 ]] || { echo "site: ${part} ${tag} lists ${#required[@]} files to keep, want 1" >&2; exit 1; }
+	(cd "${here}" && go run ./scripts/sitecheck "${dir}" "${tag}" "${required[@]}")
+	printf '%s\n' "${tag}" >"${out}/${part}/latest"
+done

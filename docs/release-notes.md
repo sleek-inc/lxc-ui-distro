@@ -1,0 +1,25 @@
+Arch LXC UI @TAG@: one ISO for bare metal and VMs that installs Arch Linux with LXC UI, post-quantum key exchange on every network path the system owns.
+
+## Check the ISO first
+
+Download the ISO, `SHA256SUMS`, both `.sig` files and `verify-iso.sh` from this release into one folder, then run:
+
+```
+bash verify-iso.sh lxcui-@TAG@-x86_64.iso
+```
+
+It needs OpenSSL 3.5 or newer (macOS: `brew install openssl@3`). It checks the chain from the offline root key to the ISO: the root signs the release keyring with SLH-DSA-SHA2-256s and Ed25519; the keyring lists the release key; the release key signs `SHA256SUMS` with ML-DSA-87 and Ed25519; `SHA256SUMS` names this release and lists the ISO's SHA-256. The root fingerprint it prints must be `42792a8affe7fc31d48d841640c15ab9`, the one in the README. Do not boot an ISO that fails.
+
+## Install
+
+Write the ISO to a USB stick (`dd` or any imager), or attach it to a VM. Answers come from cloud-init or a `user-data` file on the stick's CIDATA partition; without one the installer asks. See [docs/answers.md](https://github.com/sleek-inc/lxc-ui-distro/blob/main/docs/answers.md).
+
+## What it does
+
+- Every path the system owns uses hybrid ML-KEM key exchange and refuses classical-only peers: TLS (OpenSSL and LXC UI's Go clients), SSH (OpenSSH 10.6p2 or newer with `ssh-mldsa44-ed25519` keys only), the Cloudflare tunnel (QUIC, post-quantum), package mirrors (only those that pass a hybrid handshake).
+- The kernel is built in CI with ML-DSA-87 module signing and refuses unsigned modules.
+- LUKS2 disk encryption, unlocked by the TPM when there is one, else by passphrase at the console or over post-quantum early-boot SSH.
+- LXC UI, Tailscale, cloudflared and Incus are fetched and verified at install, not baked in.
+- Updates are opt-in, per component, with snapshot and whole-run rollback. `lxcui-install_linux_amd64` in this release is what the distro tools switch installs.
+
+Known gaps (Secure Boot and TPM are classical, Arch package signatures are GnuPG, Cloudflare Access signs logins with RS256) are listed in the README.

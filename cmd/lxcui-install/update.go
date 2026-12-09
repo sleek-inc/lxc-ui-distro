@@ -19,6 +19,7 @@ import (
 	"github.com/sleek-inc/lxc-ui-distro/internal/pqtls"
 	"github.com/sleek-inc/lxc-ui-distro/internal/release"
 	"github.com/sleek-inc/lxc-ui-distro/internal/run"
+	"github.com/sleek-inc/lxc-ui-distro/internal/tools"
 	"github.com/sleek-inc/lxc-ui-distro/internal/update"
 	"github.com/sleek-inc/lxc-ui-distro/internal/validate"
 )
@@ -53,6 +54,7 @@ func runUpdate(args []string, stdout, stderr io.Writer) int {
 			return writeAtomic(mirrorlistFile, []byte(b.String()), 0o644)
 		}
 		u.Kernel = func(ctx context.Context) (bool, error) { return updateKernel(ctx, stdout) }
+		u.Tools = func(ctx context.Context) error { return updateTools(ctx, stdout) }
 		if err := u.Run(ctx); err != nil {
 			fmt.Fprintf(stderr, "lxcui-update: %v\n", err)
 			return 1
@@ -191,6 +193,15 @@ func updateCheck(ctx context.Context, stdout, stderr io.Writer) int {
 	} else {
 		fmt.Fprintf(stdout, "  kernel     build %s, up to date\n", installed)
 	}
+	if tc, err := tools.NewClient(trustedKeys(ctx, stdout)); err != nil {
+		fmt.Fprintf(stdout, "  distro     %v\n", err)
+	} else if latest, err := tc.Latest(ctx); err != nil {
+		fmt.Fprintf(stdout, "  distro     %v\n", err)
+	} else if v, _ := tools.ParseTag(latest); toolsNewer(v) {
+		fmt.Fprintf(stdout, "  distro     tools %s waiting (installed: %s)\n", latest, version)
+	} else {
+		fmt.Fprintf(stdout, "  distro     tools %s, up to date\n", version)
+	}
 	if b, err := os.ReadFile("/usr/local/share/lxc-ui/release"); err == nil {
 		fmt.Fprintf(stdout, "  lxc-ui     %s installed\n", strings.TrimSpace(string(b)))
 	}
@@ -251,6 +262,61 @@ func updateKernel(ctx context.Context, stdout io.Writer) (bool, error) {
 	}
 	fmt.Fprintf(stdout, "  kernel     %s (build %s) installed, verified\n", b.Version, b.Tag)
 	return true, nil
+}
+
+// toolsBin is where the installer put itself; every lxcui-* command is a
+// link to it.
+const toolsBin = "/usr/local/bin/lxcui-install"
+
+// toolsNewer reports whether release v is newer than this binary. A build
+// from before the first release (a date or "dev") is older than any.
+func toolsNewer(v tools.Version) bool {
+	inst, ok := tools.Installed(version)
+	return !ok || inst.Less(v)
+}
+
+// updateTools replaces this binary with the newest signed release when it
+// is newer. The download is verified (ML-DSA-87 + Ed25519 signed manifest,
+// release line, digest) and an older release is refused; the new binary
+// must run and report the release's version before it takes the place of
+// the old one, with one rename.
+func updateTools(ctx context.Context, stdout io.Writer) error {
+	tc, err := tools.NewClient(trustedKeys(ctx, stdout))
+	if err != nil {
+		return err
+	}
+	latest, err := tc.Latest(ctx)
+	if err != nil {
+		return err
+	}
+	v, err := tools.ParseTag(latest)
+	if err != nil {
+		return err
+	}
+	if !toolsNewer(v) {
+		fmt.Fprintf(stdout, "  distro     tools %s, up to date\n", version)
+		return nil
+	}
+	inst, ok := tools.Installed(version)
+	b, err := tc.Fetch(ctx, latest, inst, ok)
+	if err != nil {
+		return err
+	}
+	next := filepath.Join(filepath.Dir(toolsBin), ".lxcui-install.next")
+	if err := writeAtomic(next, b.Data, 0o755); err != nil {
+		return err
+	}
+	out, err := (run.Exec{}).Run(ctx, run.Cmd{Name: next, Args: []string{"version"}})
+	if err != nil || strings.TrimSpace(string(out)) != b.Tag {
+		_ = os.Remove(next)
+		return fmt.Errorf("the new binary reports version %q, want %s: %v", strings.TrimSpace(string(out)), b.Tag, err)
+	}
+	if err := os.Rename(next, toolsBin); err != nil {
+		_ = os.Remove(next)
+		return err
+	}
+	fmt.Fprintf(stdout, "  distro     tools %s -> %s installed, verified\n", version, b.Tag)
+	return nil
 }
 
 func indent(s string) string {

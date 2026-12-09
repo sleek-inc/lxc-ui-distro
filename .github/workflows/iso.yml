@@ -37,7 +37,7 @@ jobs:
           cd "${RUNNER_TEMP}/out"
           tag="v$(date -u +%Y.%-m.%-d)"
           {
-            sha256sum lxcui-*.iso
+            sha256sum lxcui-*.iso lxcui-install_linux_amd64
             printf '%s  release\n' "$(printf '%s\n' "${tag}" | sha256sum | cut -c1-64)"
           } | sort -k2 >SHA256SUMS
           echo "tag=${tag}" >>"${GITHUB_OUTPUT}"
@@ -53,10 +53,10 @@ jobs:
           TAG: ${{ steps.manifest.outputs.tag }}
         run: |
           if [ -z "${LXCUI_RELEASE_SIGNING_KEY}" ]; then
-            echo "::warning::LXCUI_RELEASE_SIGNING_KEY is not set; the ISO is unsigned"
-            exit 0
+            echo "LXCUI_RELEASE_SIGNING_KEY is not set: the ISO is never left unsigned" >&2
+            exit 1
           fi
-          git clone --depth 1 https://github.com/sleek-inc/lxc-ui "${RUNNER_TEMP}/lxc-ui"
+          git clone --depth 1 --branch v0.4.0 https://github.com/sleek-inc/lxc-ui "${RUNNER_TEMP}/lxc-ui"
           cd "${RUNNER_TEMP}/lxc-ui"
           go run ./internal/release/releasetool sign "${TAG}" "${RUNNER_TEMP}/out"
 

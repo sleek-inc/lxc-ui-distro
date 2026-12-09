@@ -18,11 +18,33 @@ from Arch's official repositories through mirrors that pass a hybrid
 `X25519MLKEM768` handshake; LXC UI comes from its signed release. Installing
 therefore needs a network.
 
+## Download and verify
+
+Releases are on the [releases page](https://github.com/sleek-inc/lxc-ui-distro/releases).
+Download the ISO, `SHA256SUMS`, both `.sig` files and `verify-iso.sh` into
+one folder and run:
+
+```sh
+bash verify-iso.sh lxcui-vX.Y.Z-x86_64.iso
+```
+
+With OpenSSL 3.5 or newer it checks the whole chain: the offline root key
+(built into the script) signs the release keyring with SLH-DSA-SHA2-256s and
+Ed25519; the keyring lists the release key; the release key signs
+`SHA256SUMS` with ML-DSA-87 and Ed25519; `SHA256SUMS` names the release and
+lists the ISO. The root fingerprint is
+
+    42792a8affe7fc31d48d841640c15ab9
+
+and is the same in [LXC UI](https://github.com/sleek-inc/lxc-ui). The keyring
+is published at https://sleek-inc.github.io/lxc-ui/keyring/.
+
 ## What is here
 
 One Go binary, `lxcui-install`, does every step. It is also installed as
-`lxcui-validate`, `lxcui-firstboot`, `lxcui-update`, `lxcui-mirrors` and
-`lxcui-pqc`.
+`lxcui-validate`, `lxcui-firstboot`, `lxcui-update`, `lxcui-mirrors`,
+`lxcui-keyring` and `lxcui-pqc`. Each release publishes it, signed, on
+GitHub Pages, where the opt-in distro tools update fetches it.
 
 | Step | Code |
 |---|---|
@@ -35,17 +57,24 @@ One Go binary, `lxcui-install`, does every step. It is also installed as
 | UKI, systemd-boot, sbctl, TPM2 or PQ early-boot SSH unlock | `internal/boot` |
 | Install pipeline | `internal/install` |
 | First boot: Incus, edge, Tailscale, kit, verify, PQC checks | `internal/firstboot`, `internal/pqc` |
-| Opt-in updates with snapshot and rollback | `internal/update` |
+| Opt-in updates with snapshot and rollback | `internal/update`, `internal/kernel`, `internal/tools` |
 | Live ISO and build scripts | `iso/`, `scripts/` |
 
 ## Status
 
 Every step is written and unit-tested; the policy files are tested against
-real Arch packages in CI. CI builds and signs the ISO monthly and the ML-DSA
-kernel whenever Arch releases a new linux. Unattended VM installs, with and
-without a TPM, run to first boot, which stops at the Cloudflare step when
-given a dummy token. See [docs/building.md](docs/building.md) for what is
-still open.
+real Arch packages in CI. CI builds the ML-DSA kernel whenever Arch releases
+a new linux, and builds and signs each release. Unattended VM installs, with
+and without a TPM, run through first boot with a real Cloudflare token. See
+[docs/building.md](docs/building.md).
+
+## Releasing
+
+A release is a commit to main that changes `VERSION` (`vMAJOR.MINOR.PATCH`,
+newer than the last). The release workflow builds the ISO and
+`lxcui-install` from that commit, signs `SHA256SUMS` with the release key,
+checks it with the keys built into the checkout, publishes `lxcui-install` on
+GitHub Pages and creates the GitHub release and its tag.
 
 ## Building
 
