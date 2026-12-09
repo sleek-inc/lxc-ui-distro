@@ -166,6 +166,9 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	// The local console alone: the recovery key is shown here and nowhere
+	// else, since a cloud provider may keep the serial console's log.
+	console := stdout
 	if *copyTo != "" {
 		if f, err := os.OpenFile(*copyTo, os.O_WRONLY, 0); err == nil {
 			defer f.Close()
@@ -280,7 +283,8 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "warning: install log: %v\n", err)
 	}
 	if in.RecoveryKey != "" {
-		fmt.Fprintf(stdout, "\nDisk recovery key, shown once. Write it down; it unlocks the disk if the %s fails:\n\n    %s\n\n",
+		fmt.Fprintf(stdout, "\nThe disk recovery key is shown on the local console (tty1) only, not on the serial console or in the install log.\n")
+		fmt.Fprintf(console, "\nDisk recovery key, shown once. Write it down; it unlocks the disk if the %s fails:\n\n    %s\n\n",
 			unlockName(s.report.Unlock), in.RecoveryKey)
 	}
 	// cloud-init's NoCloud source reads the same CIDATA file, so the
