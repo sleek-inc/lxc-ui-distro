@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -171,6 +172,10 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 			stdout, stderr = io.MultiWriter(stdout, f), io.MultiWriter(stderr, f)
 		}
 	}
+	// Everything shown is also kept, for the installed system's
+	// /var/log/lxcui-install.log. No secret is ever printed.
+	var logBuf bytes.Buffer
+	stdout, stderr = io.MultiWriter(stdout, &logBuf), io.MultiWriter(stderr, &logBuf)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -269,6 +274,11 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "\ninstall failed: %v\n", err)
 		return 1
 	}
+	// The log is written before the recovery key is shown, so it never
+	// holds the key.
+	if err := writeInstallLog(*target, logBuf.Bytes()); err != nil {
+		fmt.Fprintf(stderr, "warning: install log: %v\n", err)
+	}
 	if in.RecoveryKey != "" {
 		fmt.Fprintf(stdout, "\nDisk recovery key, shown once. Write it down; it unlocks the disk if the %s fails:\n\n    %s\n\n",
 			unlockName(s.report.Unlock), in.RecoveryKey)
@@ -295,6 +305,17 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 		_, _ = ex.Run(ctx, run.Cmd{Name: "systemctl", Args: []string{"reboot"}})
 	}
 	return 0
+}
+
+// InstallLog is where the installed system keeps the installer's output.
+const InstallLog = "/var/log/lxcui-install.log"
+
+func writeInstallLog(target string, b []byte) error {
+	p := filepath.Join(target, InstallLog)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(p, b, 0o600)
 }
 
 func unlockName(u string) string {

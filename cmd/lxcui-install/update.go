@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -161,7 +162,7 @@ func updateSet(args []string, stdout, stderr io.Writer) int {
 // updateCheck lists waiting package updates from a private copy of the sync
 // databases, so the system's own databases do not move.
 func updateCheck(ctx context.Context, stdout, stderr io.Writer) int {
-	tmp, err := os.MkdirTemp("/var/tmp", "lxcui-check-")
+	tmp, err := update.PacmanDBDir("/var/tmp", "lxcui-check-")
 	if err != nil {
 		fmt.Fprintf(stderr, "lxcui-update: %v\n", err)
 		return 1
@@ -195,7 +196,9 @@ func updateCheck(ctx context.Context, stdout, stderr io.Writer) int {
 	}
 	if tc, err := tools.NewClient(trustedKeys(ctx, stdout)); err != nil {
 		fmt.Fprintf(stdout, "  distro     %v\n", err)
-	} else if latest, err := tc.Latest(ctx); err != nil {
+	} else if latest, err := tc.Latest(ctx); errors.Is(err, release.ErrNotFound) {
+		fmt.Fprintf(stdout, "  distro     tools %s; no distro release is published yet\n", version)
+	} else if err != nil {
 		fmt.Fprintf(stdout, "  distro     %v\n", err)
 	} else if v, _ := tools.ParseTag(latest); toolsNewer(v) {
 		fmt.Fprintf(stdout, "  distro     tools %s waiting (installed: %s)\n", latest, version)
@@ -286,6 +289,10 @@ func updateTools(ctx context.Context, stdout io.Writer) error {
 		return err
 	}
 	latest, err := tc.Latest(ctx)
+	if errors.Is(err, release.ErrNotFound) {
+		fmt.Fprintf(stdout, "  distro     tools %s; no distro release is published yet, nothing to do\n", version)
+		return nil
+	}
 	if err != nil {
 		return err
 	}

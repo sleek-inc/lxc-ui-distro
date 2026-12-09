@@ -154,6 +154,9 @@ func (s Sums) Check(name string, data []byte) error {
 	return nil
 }
 
+// ErrNotFound is a download the site does not have (HTTP 404).
+var ErrNotFound = errors.New("not published (HTTP 404)")
+
 // Client downloads releases.
 type Client struct {
 	Base string
@@ -186,6 +189,9 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("%s: %w", path, ErrNotFound)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%s: HTTP %d", path, resp.StatusCode)
 	}

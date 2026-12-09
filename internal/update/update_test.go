@@ -249,3 +249,19 @@ func TestDistroToolsNotWired(t *testing.T) {
 		t.Fatal("ran with the distro switch on and nothing to update it")
 	}
 }
+
+// pacman 7 downloads as DownloadUser alpm, which must reach sync/ in the
+// private database directory.
+func TestPacmanDBDirIsReachable(t *testing.T) {
+	dir, err := PacmanDBDir(t.TempDir(), "lxcui-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o755 {
+		t.Fatalf("mode %v, want 0755", fi.Mode().Perm())
+	}
+}

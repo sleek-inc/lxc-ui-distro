@@ -8,6 +8,9 @@ Wants=network-online.target lxcui-cidata.service pacman-init.service
 # unit, and systemd drops the installer to break that cycle.
 After=network-online.target lxcui-cidata.service pacman-init.service cloud-init-network.service cloud-config.service systemd-resolved.service
 Conflicts=getty@tty1.service
+# The serial login waits until the installer is done: agetty hangs up
+# ttyS0 when it starts, which would cut the installer's copy of its output.
+Before=serial-getty@ttyS0.service
 
 [Service]
 Type=oneshot

@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -162,5 +163,15 @@ func TestVersionOrder(t *testing.T) {
 		if a.Less(b) != c.less {
 			t.Errorf("%s < %s: got %v", c.a, c.b, !c.less)
 		}
+	}
+}
+
+func TestLatestNotPublished(t *testing.T) {
+	s := newSite(t, "v0.1.0", "v0.1.0", Binary)
+	c := s.client(t)
+	c.R.Base += "/nothing"
+	_, err := c.Latest(context.Background())
+	if !errors.Is(err, release.ErrNotFound) {
+		t.Fatalf("got %v, want ErrNotFound", err)
 	}
 }

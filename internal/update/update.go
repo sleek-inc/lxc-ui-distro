@@ -206,7 +206,7 @@ func (u *Updater) apply(ctx context.Context) (kernel bool, err error) {
 // private copy of the sync databases finds the newest version, and the
 // package is installed only if it depends on nothing but glibc.
 func (u *Updater) single(ctx context.Context, pkg string) error {
-	tmp, err := os.MkdirTemp(u.path("/var/tmp"), "lxcui-update-")
+	tmp, err := PacmanDBDir(u.path("/var/tmp"), "lxcui-update-")
 	if err != nil {
 		return err
 	}
@@ -239,6 +239,21 @@ func (u *Updater) single(ctx context.Context, pkg string) error {
 	file := filepath.Join("/var/cache/pacman/pkg", filepath.Base(url))
 	_, err = u.sh(ctx, "pacman", "-U", "--noconfirm", "--needed", file)
 	return err
+}
+
+// PacmanDBDir makes a private pacman database directory. pacman 7
+// downloads as its unprivileged DownloadUser (alpm), which must be able to
+// reach the directory's sync/ folder, so it is 0755, not MkdirTemp's 0700.
+func PacmanDBDir(parent, prefix string) (string, error) {
+	tmp, err := os.MkdirTemp(parent, prefix)
+	if err != nil {
+		return "", err
+	}
+	if err := os.Chmod(tmp, 0o755); err != nil {
+		os.RemoveAll(tmp)
+		return "", err
+	}
+	return tmp, nil
 }
 
 var tagRE = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)$`)
