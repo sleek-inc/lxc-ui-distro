@@ -28,4 +28,8 @@ Write the ISO to a USB stick (`dd` or any imager), or attach it to a VM. Answers
 - LXC UI, Tailscale, cloudflared and Incus are fetched and verified at install, not baked in.
 - Updates are opt-in, per component, with snapshot and whole-run rollback. `lxcui-install_linux_amd64` in this release is what the distro tools switch installs.
 
+## Fixed packages
+
+Any `.pkg.tar.zst` in this release is a fixed build of one Arch package, listed in the signed `SHA256SUMS`. The installer and the updater install it only while Arch's own build is known to break LXC UI, and Arch's next build replaces it in a normal update. Now: cowsql 1.15.9-1.1, Arch's cowsql with the fix proposed in https://github.com/cowsql/cowsql/pull/50, because Arch's sqlite 3.55 makes Incus abort at startup with cowsql 1.15.9-1.
+
 Known gaps (Secure Boot and TPM are classical, Arch package signatures are GnuPG, Cloudflare Access signs logins with RS256) are listed in the README.
