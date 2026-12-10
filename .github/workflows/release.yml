@@ -78,6 +78,17 @@ jobs:
           LXCUI_VERSION: ${{ steps.version.outputs.tag }}
         run: scripts/build-iso.sh --docker "${RUNNER_TEMP}/out"
 
+      # Fixed builds of Arch packages (packaging/), shipped while a known
+      # breakage in Arch's own needs them (pkgcheck.Broken). Every Fix the
+      # code names must be built here, or the release stops.
+      - name: Build the fixed packages
+        run: |
+          set -euo pipefail
+          scripts/build-packages.sh "${RUNNER_TEMP}/out"
+          for f in $(go run ./scripts/fixnames); do
+            [[ -f "${RUNNER_TEMP}/out/${f}" ]] || { echo "pkgcheck names ${f}, which packaging/ did not build" >&2; exit 1; }
+          done
+
       - name: Manifest
         env:
           TAG: ${{ steps.version.outputs.tag }}
@@ -88,7 +99,7 @@ jobs:
           ls -l
           [[ "$(./lxcui-install_linux_amd64 version)" == "${TAG}" ]] || { echo "lxcui-install does not report ${TAG}" >&2; exit 1; }
           {
-            sha256sum "lxcui-${TAG}-x86_64.iso" lxcui-install_linux_amd64
+            sha256sum "lxcui-${TAG}-x86_64.iso" lxcui-install_linux_amd64 ./*.pkg.tar.zst | sed 's#  \./#  #'
             printf '%s  release\n' "$(printf '%s\n' "${TAG}" | sha256sum | cut -c1-64)"
           } | sort -k2 >SHA256SUMS
           cat SHA256SUMS
@@ -113,7 +124,11 @@ jobs:
       - name: Verify
         env:
           TAG: ${{ steps.version.outputs.tag }}
-        run: go run ./scripts/sitecheck "${RUNNER_TEMP}/out" "${TAG}" "lxcui-${TAG}-x86_64.iso" lxcui-install_linux_amd64
+        run: |
+          set -euo pipefail
+          pkgs=()
+          for f in "${RUNNER_TEMP}"/out/*.pkg.tar.zst; do pkgs+=("$(basename "${f}")"); done
+          go run ./scripts/sitecheck "${RUNNER_TEMP}/out" "${TAG}" "lxcui-${TAG}-x86_64.iso" lxcui-install_linux_amd64 "${pkgs[@]}"
 
       - name: Site
         env:
@@ -122,9 +137,11 @@ jobs:
           set -euo pipefail
           dir="${RUNNER_TEMP}/site/releases/${TAG}"
           mkdir -p "${dir}"
-          cp "${RUNNER_TEMP}"/out/{lxcui-install_linux_amd64,SHA256SUMS,SHA256SUMS.mldsa87.sig,SHA256SUMS.ed25519.sig} "${dir}/"
+          cp "${RUNNER_TEMP}"/out/{lxcui-install_linux_amd64,SHA256SUMS,SHA256SUMS.mldsa87.sig,SHA256SUMS.ed25519.sig} "${RUNNER_TEMP}"/out/*.pkg.tar.zst "${dir}/"
           printf '%s\n' "${TAG}" >"${RUNNER_TEMP}/site/releases/latest"
-          go run ./scripts/sitecheck "${dir}" "${TAG}" lxcui-install_linux_amd64
+          pkgs=()
+          for f in "${dir}"/*.pkg.tar.zst; do pkgs+=("$(basename "${f}")"); done
+          go run ./scripts/sitecheck "${dir}" "${TAG}" lxcui-install_linux_amd64 "${pkgs[@]}"
           scripts/site.sh "${RUNNER_TEMP}/site" kernel
           find "${RUNNER_TEMP}/site" -type f | sort
 
@@ -176,6 +193,6 @@ jobs:
           cd "${RUNNER_TEMP}/out"
           gh release create "${TAG}" --repo "${GITHUB_REPOSITORY}" --target "${GITHUB_SHA}" \
             --title "${TAG}" --notes-file "${RUNNER_TEMP}/notes.md" \
-            "lxcui-${TAG}-x86_64.iso" lxcui-install_linux_amd64 \
+            "lxcui-${TAG}-x86_64.iso" lxcui-install_linux_amd64 ./*.pkg.tar.zst \
             SHA256SUMS SHA256SUMS.mldsa87.sig SHA256SUMS.ed25519.sig \
             "${GITHUB_WORKSPACE}/scripts/verify-iso.sh"

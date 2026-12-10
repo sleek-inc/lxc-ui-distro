@@ -143,3 +143,37 @@ func (c *Client) Fetch(ctx context.Context, tag string, installed Version, ok bo
 	}
 	return &Build{Tag: tag, Data: data}, nil
 }
+
+var pkgFileRE = regexp.MustCompile(`^[a-z0-9][a-z0-9+_.-]*-[0-9][A-Za-z0-9.+_:~]*-[0-9]+(\.[0-9]+)?-(x86_64|any)\.pkg\.tar\.zst$`)
+
+// Package downloads one package file that release tag ships, such as a
+// fixed build of an Arch package, and checks it against the release's
+// signed SHA256SUMS.
+func (c *Client) Package(ctx context.Context, tag, name string) ([]byte, error) {
+	if _, err := ParseTag(tag); err != nil {
+		return nil, fmt.Errorf("distro release: %w", err)
+	}
+	if !pkgFileRE.MatchString(name) {
+		return nil, fmt.Errorf("distro release %s: %q is not a package file name", tag, name)
+	}
+	dir := tag + "/"
+	sums, _, err := c.R.Manifest(ctx, dir, tag)
+	if err != nil {
+		return nil, fmt.Errorf("distro release %s: %w", tag, err)
+	}
+	if _, listed := sums[name]; !listed {
+		return nil, fmt.Errorf("distro release %s: SHA256SUMS lists no %s", tag, name)
+	}
+	data, err := c.R.Get(ctx, dir+name)
+	if err != nil {
+		return nil, fmt.Errorf("distro release %s: %w", tag, err)
+	}
+	if err := sums.Check(name, data); err != nil {
+		return nil, fmt.Errorf("distro release %s: %w", tag, err)
+	}
+	// zstd frame magic
+	if len(data) < 4 || string(data[:4]) != "\x28\xb5\x2f\xfd" {
+		return nil, fmt.Errorf("distro release %s: %s is not a zstd package", tag, name)
+	}
+	return data, nil
+}

@@ -58,6 +58,7 @@ func runUpdate(args []string, stdout, stderr io.Writer) int {
 		u.Kernel = func(ctx context.Context) (bool, error) { return updateKernel(ctx, stdout) }
 		u.Tools = func(ctx context.Context) error { return updateTools(ctx, stdout) }
 		u.Hazards = packageHazards
+		u.Fix = func(ctx context.Context, h pkgcheck.Hazard) error { return installFix(ctx, h, stdout) }
 		if err := u.Run(ctx); err != nil {
 			fmt.Fprintf(stderr, "lxcui-update: %v\n", err)
 			return 1
@@ -183,7 +184,11 @@ func updateCheck(ctx context.Context, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "  arch       package check: %v\n", err)
 	} else {
 		for _, h := range hz {
-			fmt.Fprintf(stdout, "  arch       held back: %s; run waits for fixed packages\n", h)
+			if h.Fix == "" {
+				fmt.Fprintf(stdout, "  arch       held back: %s; run waits for fixed packages\n", h.Text)
+			} else {
+				fmt.Fprintf(stdout, "  arch       %s: run installs the distro's %s\n", h.Text, h.Fix)
+			}
 		}
 	}
 	out, _ := ex.Run(ctx, run.Cmd{Name: "pacman", Args: []string{"-Qu", "--dbpath", tmp}})
@@ -224,7 +229,7 @@ func updateCheck(ctx context.Context, stdout, stderr io.Writer) int {
 // packageHazards refreshes a private copy of the sync databases, so the
 // system's own stay where the installed packages are, and reports known-bad
 // combinations the mirrors offer.
-func packageHazards(ctx context.Context) ([]string, error) {
+func packageHazards(ctx context.Context) ([]pkgcheck.Hazard, error) {
 	tmp, err := update.PacmanDBDir("/var/tmp", "lxcui-hazard-")
 	if err != nil {
 		return nil, err
@@ -237,6 +242,30 @@ func packageHazards(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	return pkgcheck.Hazards(ctx, pkgcheck.Exec, "--dbpath", tmp)
+}
+
+// installFix downloads the fixed package from the newest distro release,
+// verified against its signed SHA256SUMS, and installs it. --needed skips
+// it when that build is already installed.
+func installFix(ctx context.Context, h pkgcheck.Hazard, stdout io.Writer) error {
+	tc, err := tools.NewClient(trustedKeys(ctx, stdout))
+	if err != nil {
+		return err
+	}
+	tag, err := tc.Latest(ctx)
+	if err != nil {
+		return err
+	}
+	data, err := tc.Package(ctx, tag, h.Fix)
+	if err != nil {
+		return err
+	}
+	pkg := filepath.Join("/var/cache/pacman/pkg", h.Fix)
+	if err := writeAtomic(pkg, data, 0o644); err != nil {
+		return err
+	}
+	_, err = (run.Exec{Log: stdout}).Run(ctx, run.Cmd{Name: "pacman", Args: []string{"-U", "--noconfirm", "--needed", pkg}})
+	return err
 }
 
 func orNone(s string) string {

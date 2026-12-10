@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/sleek-inc/lxc-ui-distro/internal/tools"
 	"io"
 	"os"
 	"os/signal"
@@ -250,6 +251,12 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "  ok    kernel       %s (build %s): ML-DSA-87 and Ed25519 signatures, release line and package verified\n", kb.Version, kb.Tag)
 
+	fixes, err := fetchFixes(ctx, keys, stdout)
+	if err != nil {
+		fmt.Fprintf(stderr, "install: %v; nothing was written\n", err)
+		return 1
+	}
+
 	if err := s.confirm(ctx, chosen, stdout); err != nil {
 		fmt.Fprintf(stderr, "install: %v; nothing was written\n", err)
 		return 1
@@ -268,6 +275,7 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 		Rel:              rel,
 		Kit:              kit,
 		Kernel:           kb,
+		Fixes:            fixes,
 		Keyring:          ring,
 		Self:             self,
 		MirrorCandidates: liveCandidates(),
@@ -445,4 +453,38 @@ func liveNetwork(ctx context.Context, set *answers.Set) error {
 	}
 	_, err = ex.Run(ctx, run.Cmd{Name: "/usr/lib/systemd/systemd-networkd-wait-online", Args: []string{"--timeout=30"}})
 	return err
+}
+
+// fetchFixes downloads, before the disk is touched, the distro's fixed
+// packages for known breakages the mirrors offer now (Validate refreshed the
+// live system's databases). They come from this installer's own release, or
+// the latest one for a build that is not a release.
+func fetchFixes(ctx context.Context, keys release.KeySet, stdout io.Writer) ([]install.Package, error) {
+	hz, err := pkgcheck.Hazards(ctx, pkgcheck.Exec, "--config", "/etc/pacman.conf")
+	if err != nil {
+		return nil, err
+	}
+	var out []install.Package
+	for _, h := range hz {
+		if h.Fix == "" {
+			return nil, fmt.Errorf("%s, and the distro has no fix for it", h.Text)
+		}
+		tc, err := tools.NewClient(keys)
+		if err != nil {
+			return nil, err
+		}
+		tag := version
+		if _, err := tools.ParseTag(tag); err != nil {
+			if tag, err = tc.Latest(ctx); err != nil {
+				return nil, err
+			}
+		}
+		data, err := tc.Package(ctx, tag, h.Fix)
+		if err != nil {
+			return nil, err
+		}
+		fmt.Fprintf(stdout, "  ok    fix          %s from %s: signatures and package verified (%s)\n", h.Fix, tag, h.Text)
+		out = append(out, install.Package{File: h.Fix, Data: data, Why: h.Text})
+	}
+	return out, nil
 }

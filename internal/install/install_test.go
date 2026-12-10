@@ -240,3 +240,22 @@ func TestBlankSecretsOverwritesInPlace(t *testing.T) {
 		})
 	}
 }
+
+func TestInstallFixAfterKernel(t *testing.T) {
+	in, rec := installer(t, boot.UnlockTPM2, answers.Updates{})
+	in.Fixes = []Package{{File: "cowsql-1.15.9-1.1-x86_64.pkg.tar.zst", Data: []byte("fixed"), Why: "sqlite 3.55.0-1 with cowsql 1.15.9-1"}}
+	if err := in.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	all := strings.Join(rec.Lines(), "\n")
+	k := strings.Index(all, "linux-lxcui-7.3.7.arch1-1-x86_64.pkg.tar.zst")
+	f := strings.Index(all, "pacman -U --noconfirm --needed /var/cache/pacman/pkg/cowsql-1.15.9-1.1-x86_64.pkg.tar.zst")
+	p := strings.Index(all, "pacstrap -K")
+	if f < 0 || f < k || f < p {
+		t.Fatalf("fix not installed after pacstrap and the kernel:\n%s", all)
+	}
+	b, err := os.ReadFile(filepath.Join(in.Target, "/var/cache/pacman/pkg/cowsql-1.15.9-1.1-x86_64.pkg.tar.zst"))
+	if err != nil || string(b) != "fixed" {
+		t.Fatalf("package file %q %v", b, err)
+	}
+}

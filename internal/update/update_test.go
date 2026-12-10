@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sleek-inc/lxc-ui-distro/internal/install"
+	"github.com/sleek-inc/lxc-ui-distro/internal/pkgcheck"
 	"github.com/sleek-inc/lxc-ui-distro/internal/run"
 	"github.com/sleek-inc/lxc-ui-distro/internal/sysconf"
 )
@@ -331,8 +332,8 @@ func TestKnownBreakageHoldsArch(t *testing.T) {
 	kernelRan := false
 	u := &Updater{R: rec, Root: root,
 		Kernel: func(context.Context) (bool, error) { kernelRan = true; return false, nil },
-		Hazards: func(context.Context) ([]string, error) {
-			return []string{"sqlite 3.55.0-1 with cowsql 1.15.9-1: Incus cannot start"}, nil
+		Hazards: func(context.Context) ([]pkgcheck.Hazard, error) {
+			return []pkgcheck.Hazard{{Text: "sqlite 3.55.0-1 with cowsql 1.15.9-1: Incus cannot start"}}, nil
 		},
 	}
 	var log strings.Builder
@@ -355,8 +356,40 @@ func TestKnownBreakageHoldsArch(t *testing.T) {
 func TestHazardCheckFailureRollsBack(t *testing.T) {
 	root := system(t, []string{"arch"}, "never")
 	u := &Updater{R: recorder(), Root: root, Kernel: noKernel,
-		Hazards: func(context.Context) ([]string, error) { return nil, errors.New("pacman -Sy: no mirror") }}
+		Hazards: func(context.Context) ([]pkgcheck.Hazard, error) { return nil, errors.New("pacman -Sy: no mirror") }}
 	if err := u.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "package check") || u.Paused() == "" {
 		t.Fatalf("got %v, paused %q", err, u.Paused())
+	}
+}
+
+func TestKnownBreakageWithFix(t *testing.T) {
+	root := system(t, []string{"arch"}, "never")
+	rec := recorder()
+	var order []string
+	u := &Updater{R: rec, Root: root,
+		Kernel: func(context.Context) (bool, error) { order = append(order, "kernel"); return false, nil },
+		Hazards: func(context.Context) ([]pkgcheck.Hazard, error) {
+			return []pkgcheck.Hazard{{Text: "sqlite 3.55.0-1 with cowsql 1.15.9-1: Incus cannot start", Fix: pkgcheck.FixCowsql}}, nil
+		},
+		Fix: func(_ context.Context, h pkgcheck.Hazard) error {
+			if !strings.Contains(strings.Join(rec.Lines(), "\n"), "pacman -Syu") {
+				t.Error("fix before pacman -Syu")
+			}
+			order = append(order, "fix "+h.Fix)
+			return nil
+		},
+	}
+	if err := u.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(order, ",") != "fix "+pkgcheck.FixCowsql+",kernel" {
+		t.Fatalf("order %v", order)
+	}
+	// A failed fix fails the run, which rolls back.
+	root = system(t, []string{"arch"}, "never")
+	u2 := &Updater{R: recorder(), Root: root, Kernel: noKernel, Hazards: u.Hazards,
+		Fix: func(context.Context, pkgcheck.Hazard) error { return errors.New("SHA256SUMS lists no cowsql") }}
+	if err := u2.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "fix cowsql") || u2.Paused() == "" {
+		t.Fatalf("got %v, paused %q", err, u2.Paused())
 	}
 }

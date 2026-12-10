@@ -50,6 +50,9 @@ type Installer struct {
 	Kit    map[string][]byte
 	// Kernel is the verified linux-lxcui package.
 	Kernel *kernel.Build
+	// Fixes are verified replacement packages from the distro release, for
+	// known breakages in what pacstrap just installed (pkgcheck.Broken).
+	Fixes []Package
 	// Keyring is the newest root-signed keyring, kept in the new system
 	// where lxc-uictl and lxcui-keyring read it; nil without a root.
 	Keyring *release.Keyring
@@ -116,6 +119,13 @@ func (in *Installer) Steps() []Step {
 	}
 }
 
+// Package is a verified package file to install with pacman -U.
+type Package struct {
+	File string
+	Data []byte
+	Why  string
+}
+
 // Step is one stage of the install.
 type Step struct {
 	Name, What string
@@ -164,6 +174,19 @@ func (in *Installer) stepPackages(ctx context.Context) error {
 	}
 	if err := in.installKernel(ctx); err != nil {
 		return err
+	}
+	for _, f := range in.Fixes {
+		if len(f.Data) == 0 {
+			return fmt.Errorf("fix %s: empty", f.File)
+		}
+		pkg := "/var/cache/pacman/pkg/" + f.File
+		if err := in.write(pkg, 0o644, f.Data); err != nil {
+			return err
+		}
+		if err := in.chroot(ctx, cmd("pacman", "-U", "--noconfirm", "--needed", pkg)); err != nil {
+			return fmt.Errorf("fix %s: %w", f.File, err)
+		}
+		in.logf("  fix        %s installed: %s", f.File, f.Why)
 	}
 	if in.MirrorCandidates != "" {
 		b, err := os.ReadFile(in.MirrorCandidates)

@@ -62,7 +62,21 @@ func TestKnownBreakage(t *testing.T) {
 		return fake(v, c)
 	}
 	bad := with("3.55.0-1", "1.15.9-1", map[string]string{"3.55.0 3.55.0": "0", "1.15.9-1 1.15.9-1": "0"})
-	err := Check(context.Background(), bad, "/etc/pacman.conf")
+	// With the distro's fixed package the install goes ahead; the
+	// installer puts the fix in.
+	if err := Check(context.Background(), bad, "/etc/pacman.conf"); err != nil {
+		t.Fatalf("with a fix: %v", err)
+	}
+	hz, err := Hazards(context.Background(), bad, "--config", "/etc/pacman.conf")
+	if err != nil || len(hz) != 1 || hz[0].Fix != FixCowsql || !strings.Contains(hz[0].Text, "sqlite 3.55.0-1 with cowsql 1.15.9-1: Incus cannot start") {
+		t.Fatalf("Hazards: %+v %v", hz, err)
+	}
+	// Without one it stops.
+	saved := Broken
+	t.Cleanup(func() { Broken = saved })
+	Broken = []Breakage{saved[0]}
+	Broken[0].Fix = ""
+	err = Check(context.Background(), bad, "/etc/pacman.conf")
 	if err == nil || !strings.Contains(err.Error(), "sqlite 3.55.0-1 with cowsql 1.15.9-1: Incus cannot start") || !strings.Contains(err.Error(), "first boot") {
 		t.Fatalf("got %v", err)
 	}
@@ -75,8 +89,8 @@ func TestKnownBreakage(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	hz, err := Hazards(context.Background(), bad, "--dbpath", "/tmp/db")
-	if err != nil || len(hz) != 1 {
+	hz, err = Hazards(context.Background(), bad, "--dbpath", "/tmp/db")
+	if err != nil || len(hz) != 1 || hz[0].Fix != "" {
 		t.Fatalf("Hazards with --dbpath: %v %v", hz, err)
 	}
 }

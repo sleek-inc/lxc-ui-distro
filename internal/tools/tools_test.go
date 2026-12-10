@@ -175,3 +175,35 @@ func TestLatestNotPublished(t *testing.T) {
 		t.Fatalf("got %v, want ErrNotFound", err)
 	}
 }
+
+func TestPackage(t *testing.T) {
+	ctx := context.Background()
+	const name = "cowsql-1.15.9-1.1-x86_64.pkg.tar.zst"
+	zst := []byte("\x28\xb5\x2f\xfdpackage")
+	s := newSiteData(t, "v0.1.5", "v0.1.5", zst, name)
+	c := s.client(t)
+	b, err := c.Package(ctx, "v0.1.5", name)
+	if err != nil || string(b) != string(zst) {
+		t.Fatalf("got %q %v", b, err)
+	}
+	for what, c2 := range map[string]struct {
+		name, want string
+		tamper     func(*site)
+	}{
+		"not listed": {"other-1.0-1-x86_64.pkg.tar.zst", "lists no", nil},
+		"bad name":   {"../SHA256SUMS", "not a package file name", nil},
+		"tampered":   {name, "does not match", func(s *site) { s.files[name] = []byte("\x28\xb5\x2f\xfdevil") }},
+	} {
+		s := newSiteData(t, "v0.1.5", "v0.1.5", zst, name)
+		if c2.tamper != nil {
+			c2.tamper(s)
+		}
+		if _, err := s.client(t).Package(ctx, "v0.1.5", c2.name); err == nil || !strings.Contains(err.Error(), c2.want) {
+			t.Errorf("%s: got %v, want %q", what, err, c2.want)
+		}
+	}
+	notZst := newSiteData(t, "v0.1.5", "v0.1.5", []byte("plain"), name)
+	if _, err := notZst.client(t).Package(ctx, "v0.1.5", name); err == nil || !strings.Contains(err.Error(), "not a zstd") {
+		t.Errorf("not zstd: %v", err)
+	}
+}

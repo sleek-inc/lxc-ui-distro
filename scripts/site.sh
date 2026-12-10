@@ -22,7 +22,8 @@ shift
 for part in "$@"; do
 	case "${part}" in
 	kernel) required_re='^linux-lxcui-.*\.pkg\.tar\.zst$' ;;
-	releases) required_re='^lxcui-install_linux_amd64$' ;;
+	# A release keeps lxcui-install and any fixed packages it ships.
+	releases) required_re='^(lxcui-install_linux_amd64|[a-z0-9][a-z0-9+_.-]*-x86_64\.pkg\.tar\.zst)$' ;;
 	*) echo "site: unknown part ${part}" >&2; exit 2 ;;
 	esac
 	code="$(curl -sS -o "${RUNNER_TEMP:-/tmp}/latest" -w '%{http_code}' "${SITE}/${part}/latest")"
@@ -45,7 +46,11 @@ for part in "$@"; do
 			required+=("${name}")
 		fi
 	done <"${dir}/SHA256SUMS"
-	[[ "${#required[@]}" -eq 1 ]] || { echo "site: ${part} ${tag} lists ${#required[@]} files to keep, want 1" >&2; exit 1; }
+	if [[ "${part}" == kernel ]]; then
+		[[ "${#required[@]}" -eq 1 ]] || { echo "site: kernel ${tag} lists ${#required[@]} files to keep, want 1" >&2; exit 1; }
+	else
+		[[ " ${required[*]} " == *" lxcui-install_linux_amd64 "* ]] || { echo "site: releases ${tag} lists no lxcui-install_linux_amd64" >&2; exit 1; }
+	fi
 	(cd "${here}" && go run ./scripts/sitecheck "${dir}" "${tag}" "${required[@]}")
 	printf '%s\n' "${tag}" >"${out}/${part}/latest"
 done

@@ -118,6 +118,33 @@ These follow the design; each is easy to change.
   request, since archlinux.org's mirror scores are only on a classical host.
 - **Incus pool.** LXC UI's preseed with the btrfs driver instead of dir, on the `@incus` subvolume (`source: /var/lib/incus/storage-pools/default`), so it shares the disk instead of sitting in a fixed-size loop file.
 
+## Fixed packages
+
+When an Arch package update breaks LXC UI and the fix is known but not yet in
+Arch, the distro ships a fixed build of that one package with its release:
+
+- `packaging/<name>/` holds Arch's PKGBUILD with a `.1` sub-release (for
+  cowsql: `1.15.9-1.1`) and the patches. `scripts/build-packages.sh OUT`
+  builds every one in a clean `archlinux` container, tests included.
+- `internal/pkgcheck` lists the breakage (`Broken`) with the fixed file's name
+  (`Fix`). `release.yml` builds the packages, refuses to release if a listed
+  file is missing, and puts them in the signed `SHA256SUMS`, on Pages and on
+  the GitHub release.
+- The installer and `lxcui-update` install the fixed package only while the
+  mirrors offer the broken pair (for cowsql: sqlite 3.55 or newer with cowsql
+  1.15.9-1 or older). They fetch it from the release, check both signatures,
+  the release line and its sum, then `pacman -U` it right after the Arch
+  packages. A breakage without a `Fix` still stops the install before the
+  disk and holds Arch updates.
+- pacman orders `1.15.9-1 < 1.15.9-1.1 < 1.15.9-2`, so the fixed build stays
+  until Arch ships its own next build, which then replaces it in a normal
+  update. Remove the `Broken` entry and the packaging folder once Arch's fix
+  is out.
+
+Current fixed package: cowsql 1.15.9-1.1, with the upstream fix proposed in
+https://github.com/cowsql/cowsql/pull/50 (Incus aborts at startup with
+sqlite 3.55: `vfsWalWrite` expected the WAL frame header before the page).
+
 ## Signing key
 
 The monthly ISO workflow signs `SHA256SUMS` with LXC UI's release key pair

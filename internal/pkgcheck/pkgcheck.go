@@ -29,11 +29,24 @@ type Breakage struct {
 	Pkg, From  string
 	With, Upto string
 	Why        string
+	// Fix, when set, is a package file in the distro's signed release that
+	// replaces With with a fixed build. Its version sits between Upto and
+	// Arch's next release, so pacman moves to Arch's own fix by itself.
+	Fix string
 }
 
-// Broken lists the known breakages. Validate stops an install that would
-// get one, and the updater holds Arch updates back while the mirrors offer
-// one, so neither leaves a machine whose Incus cannot start.
+// Hazard is one known breakage that the repositories' versions match.
+type Hazard struct {
+	Text string
+	// Fix is the replacement package file, or "" when there is none and
+	// the install or update must wait.
+	Fix string
+}
+
+// Broken lists the known breakages. With a Fix, the installer and the
+// updater install the fixed package; without one, Validate stops an install
+// and the updater holds Arch updates back. Either way no machine is left
+// with an Incus that cannot start.
 var Broken = []Breakage{
 	// Arch moved sqlite to 3.55.0 on 2026-12-09; with cowsql 1.15.9 incusd
 	// aborts at start in vfsWalWrite (Assertion 'frame != NULL'). Seen on
@@ -41,14 +54,20 @@ var Broken = []Breakage{
 	// Upto names the release, so Arch's 1.15.9-2 with the upstream fix
 	// (cowsql PR, page written before its frame header) lifts the hold.
 	{Pkg: "sqlite", From: "3.55.0", With: "cowsql", Upto: "1.15.9-1",
-		Why: "Incus cannot start: incusd aborts in cowsql (vfsWalWrite assertion)"},
+		Why: "Incus cannot start: incusd aborts in cowsql (vfsWalWrite assertion)",
+		// Arch's cowsql with cowsql/cowsql#50, built and signed by the
+		// distro release (packaging/cowsql).
+		Fix: FixCowsql},
 }
+
+// FixCowsql is the distro's fixed cowsql package.
+const FixCowsql = "cowsql-1.15.9-1.1-x86_64.pkg.tar.zst"
 
 // Hazards returns the known breakages the repositories' versions match.
 // db selects the databases, such as "--config", conf or "--dbpath", dir;
 // they must already be refreshed.
-func Hazards(ctx context.Context, run Run, db ...string) ([]string, error) {
-	var found []string
+func Hazards(ctx context.Context, run Run, db ...string) ([]Hazard, error) {
+	var found []Hazard
 	for _, b := range Broken {
 		pv, err := repoVersion(ctx, run, db, b.Pkg)
 		if err != nil {
@@ -70,7 +89,7 @@ func Hazards(ctx context.Context, run Run, db ...string) ([]string, error) {
 			return nil, err
 		}
 		if c1 >= 0 && c2 <= 0 {
-			found = append(found, fmt.Sprintf("%s %s with %s %s: %s", b.Pkg, pv, b.With, wv, b.Why))
+			found = append(found, Hazard{Text: fmt.Sprintf("%s %s with %s %s: %s", b.Pkg, pv, b.With, wv, b.Why), Fix: b.Fix})
 		}
 	}
 	return found, nil
@@ -133,7 +152,9 @@ func Check(ctx context.Context, run Run, config string) error {
 		problems = append(problems, err.Error())
 	}
 	for _, h := range hz {
-		problems = append(problems, h+"; installing now would fail at first boot, so wait until Arch ships a fix")
+		if h.Fix == "" {
+			problems = append(problems, h.Text+"; installing now would fail at first boot, so wait until Arch ships a fix")
+		}
 	}
 	if len(problems) > 0 {
 		return fmt.Errorf("%s", strings.Join(problems, "; "))

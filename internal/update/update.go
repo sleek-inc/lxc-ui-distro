@@ -24,6 +24,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/sleek-inc/lxc-ui-distro/internal/install"
+	"github.com/sleek-inc/lxc-ui-distro/internal/pkgcheck"
 	"github.com/sleek-inc/lxc-ui-distro/internal/pqc"
 	"github.com/sleek-inc/lxc-ui-distro/internal/run"
 )
@@ -61,9 +62,12 @@ type Updater struct {
 	// use the new binary.
 	Tools func(context.Context) error
 	// Hazards reports known-bad package combinations the mirrors offer
-	// (pkgcheck.Broken). While there is one, the Arch and kernel updates
+	// (pkgcheck.Broken). One with a fix is repaired right after pacman -Syu
+	// by Fix; while one without a fix remains, the Arch and kernel updates
 	// wait instead of installing a system that would fail its checks.
-	Hazards func(context.Context) ([]string, error)
+	Hazards func(context.Context) ([]pkgcheck.Hazard, error)
+	// Fix installs the distro's verified fixed package for a hazard.
+	Fix func(context.Context, pkgcheck.Hazard) error
 	// TPM reports whether the TPM can unlock the disk, which is what
 	// allows an unattended reboot.
 	TPM bool
@@ -160,16 +164,22 @@ func (u *Updater) apply(ctx context.Context) (kernel bool, err error) {
 			return false, fmt.Errorf("mirror probe: %w", err)
 		}
 	}
-	var hazards []string
+	var held, fixes []pkgcheck.Hazard
 	if u.on("arch") && u.Hazards != nil {
-		if hazards, err = u.Hazards(ctx); err != nil {
+		hz, err := u.Hazards(ctx)
+		if err != nil {
 			return false, fmt.Errorf("package check: %w", err)
 		}
-		for _, h := range hazards {
-			u.logf("  arch       held back: %s; waiting for fixed packages", h)
+		for _, h := range hz {
+			if h.Fix == "" {
+				held = append(held, h)
+				u.logf("  arch       held back: %s; waiting for fixed packages", h.Text)
+			} else {
+				fixes = append(fixes, h)
+			}
 		}
 	}
-	if u.on("arch") && len(hazards) == 0 {
+	if u.on("arch") && len(held) == 0 {
 		args := []string{"-Syu", "--noconfirm"}
 		var held []string
 		for sw, pkg := range singlePackages {
@@ -184,6 +194,15 @@ func (u *Updater) apply(ctx context.Context) (kernel bool, err error) {
 		}
 		if _, err := u.sh(ctx, "pacman", args...); err != nil {
 			return false, err
+		}
+		for _, h := range fixes {
+			if u.Fix == nil {
+				return false, errors.New("package fix not wired")
+			}
+			u.logf("  arch       %s: installing the distro's %s", h.Text, h.Fix)
+			if err := u.Fix(ctx, h); err != nil {
+				return false, fmt.Errorf("fix %s: %w", h.Fix, err)
+			}
 		}
 		if u.Kernel == nil {
 			return false, errors.New("kernel update not wired")
