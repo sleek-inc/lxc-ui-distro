@@ -1,5 +1,7 @@
 LXC UI OS @TAG@: one ISO for bare metal and VMs that installs Arch Linux with LXC UI, post-quantum key exchange on every network path the system owns.
 
+The official LXC UI website, with the LXC UI OS docs: https://lxc-ui.sleek-inc.app/os/
+
 ## Check the ISO first
 
 One command downloads the latest ISO into the current folder and checks it. An ISO already in the folder is only checked:

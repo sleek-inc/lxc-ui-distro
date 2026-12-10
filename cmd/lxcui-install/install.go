@@ -315,6 +315,7 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 	_, _ = ex.Run(ctx, run.Cmd{Name: "umount", Args: []string{"-R", *target}})
 	_, _ = ex.Run(ctx, run.Cmd{Name: "cryptsetup", Args: []string{"close", disk.MapperName}})
 	fmt.Fprintln(stdout, "\nInstalled. Remove the install medium; first boot finishes the setup.")
+	fmt.Fprintf(stdout, "Docs: %s (the official LXC UI website)\n", website)
 	if s.set.Unattended {
 		_, _ = ex.Run(ctx, run.Cmd{Name: "systemctl", Args: []string{"reboot"}})
 	}

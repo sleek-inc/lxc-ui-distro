@@ -7,7 +7,7 @@
 
 iso_name="lxcui"
 iso_label="LXCUI_$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y%m)"
-iso_publisher="Sleek Inc <https://github.com/sleek-inc/lxc-ui-distro>"
+iso_publisher="Sleek Inc <https://lxc-ui.sleek-inc.app>"
 iso_application="LXC UI OS installer"
 iso_version="$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y.%m.%d)"
 install_dir="arch"

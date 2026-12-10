@@ -20,6 +20,9 @@ import (
 // version is set at build time with -ldflags "-X main.version=…".
 var version = "dev"
 
+// website is the official LXC UI website's LXC UI OS section.
+const website = "https://lxc-ui.sleek-inc.app/os/"
+
 type command struct {
 	name    string
 	summary string
@@ -74,6 +77,7 @@ func usage(w io.Writer) {
 	for _, c := range commands {
 		fmt.Fprintf(w, "  %-10s %s\n", c.name, c.summary)
 	}
+	fmt.Fprintf(w, "\nThe official LXC UI website, with the LXC UI OS docs: %s\n", website)
 }
 
 func runAnswers(args []string, stdout, stderr io.Writer) int {

@@ -1,0 +1,4 @@
+LXC UI OS. The official LXC UI website, with the docs:
+https://lxc-ui.sleek-inc.app/os/
+
+Health: sudo lxc-uictl status. Updates: sudo lxcui-update status.

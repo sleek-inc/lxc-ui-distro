@@ -1,2 +1,5 @@
 LXC UI OS installer. The installer runs on tty1; this console is for
 looking around. Logs: journalctl -u lxcui-installer
+
+The official LXC UI website, with the LXC UI OS docs:
+https://lxc-ui.sleek-inc.app/os/

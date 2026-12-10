@@ -14,6 +14,9 @@
 #
 #   curl -fsSL https://sleek-inc.github.io/lxc-ui-distro/get.sh | bash
 #
+# The official LXC UI website, with the LXC UI OS docs, is
+# https://lxc-ui.sleek-inc.app/os/; GitHub Pages only serves signed files.
+#
 # get.sh on GitHub Pages is this file. To check an ISO you already have, with
 # the SHA256SUMS and both .sig files from its GitHub release beside it:
 #

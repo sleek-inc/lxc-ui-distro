@@ -18,6 +18,8 @@ from Arch's official repositories through mirrors that pass a hybrid
 `X25519MLKEM768` handshake; LXC UI comes from its signed release. Installing
 therefore needs a network.
 
+The official LXC UI website is **[lxc-ui.sleek-inc.app](https://lxc-ui.sleek-inc.app)**. LXC UI OS has its pages and docs there, at [lxc-ui.sleek-inc.app/os](https://lxc-ui.sleek-inc.app/os/).
+
 ## Download and verify
 
 One command downloads the latest ISO into the current folder and checks it:

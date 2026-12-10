@@ -33,6 +33,9 @@ var Files = []File{
 	{Path: "/etc/ssh/ssh_config.d/10-pqc.conf", Mode: 0o644, Policy: true, src: "ssh-10-pqc.conf"},
 	{Path: "/etc/systemd/resolved.conf.d/lxc-ui.conf", Mode: 0o644, Policy: true, src: "resolved-lxc-ui.conf"},
 	{Path: "/etc/sudoers.d/10-admin", Mode: 0o440, src: "sudoers-10-admin"},
+	// Names the official website at every login. Arch's filesystem package
+	// keeps a changed /etc/motd across updates.
+	{Path: "/etc/motd", Mode: 0o644, src: "motd"},
 }
 
 // Content returns a managed file's text.
