@@ -82,7 +82,7 @@ func TestFirstBoot(t *testing.T) {
 		"tailscale up --auth-key=file:" + creds + "/ts-authkey --ssh=false --hostname=lab01",
 		"tailscale set --ssh=false --webclient=false",
 		"/usr/local/sbin/lxc-uictl setup host --ssh-ports 22 --admin ops --kit-dir /home/ops/.claude",
-		"/usr/local/sbin/lxc-uictl verify",
+		"/usr/local/sbin/lxc-uictl tenant add ops@example.com\n/usr/local/sbin/lxc-uictl verify",
 		"systemctl disable lxcui-firstboot.service",
 	} {
 		if !strings.Contains(all, want) {

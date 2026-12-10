@@ -25,6 +25,7 @@ Write the ISO to a USB stick (`dd` or any imager), or attach it to a VM. Answers
 - Every path the system owns uses hybrid ML-KEM key exchange and refuses classical-only peers: TLS (OpenSSL and LXC UI's Go clients), SSH (OpenSSH 10.6p2 or newer with `ssh-mldsa44-ed25519` keys only), the Cloudflare tunnel (QUIC, post-quantum), package mirrors (only those that pass a hybrid handshake).
 - The kernel is built in CI with ML-DSA-87 module signing and refuses unsigned modules.
 - LUKS2 disk encryption, unlocked by the TPM when there is one, else by passphrase at the console or over post-quantum early-boot SSH.
+- First boot makes `admin_email` the console's first tenant, so it signs in to its own Incus project at once. Add more people with `lxc-uictl tenant add`.
 - LXC UI, Tailscale, cloudflared and Incus are fetched and verified at install, not baked in.
 - Updates are opt-in, per component, with snapshot and whole-run rollback. `lxcui-install_linux_amd64` in this release is what the distro tools switch installs.
 

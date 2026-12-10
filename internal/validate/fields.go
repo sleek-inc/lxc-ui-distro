@@ -63,6 +63,11 @@ func Field(v *answers.Value) error {
 		if !email.MatchString(t) || len(t) > 254 {
 			return fmt.Errorf("%q is not an email address", t)
 		}
+		// First boot makes this email the console's first tenant, whose
+		// project LXC UI names after the letters and digits of the local part.
+		if local, _, _ := strings.Cut(t, "@"); !strings.ContainsAny(strings.ToLower(local), "abcdefghijklmnopqrstuvwxyz0123456789") {
+			return fmt.Errorf("%q has no letter or digit before the @, so LXC UI cannot name a project after it", t)
+		}
 	case "console.cloudflare_token":
 		if !cfToken.MatchString(t) {
 			return fmt.Errorf("does not look like a Cloudflare API token")

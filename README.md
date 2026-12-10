@@ -61,7 +61,7 @@ GitHub Pages, where the opt-in distro tools update fetches it.
 | Signed LXC UI download (ML-DSA-87 + Ed25519, release line) | `internal/release` |
 | UKI, systemd-boot, sbctl, TPM2 or PQ early-boot SSH unlock | `internal/boot` |
 | Install pipeline | `internal/install` |
-| First boot: Incus, edge, Tailscale, kit, verify, PQC checks | `internal/firstboot`, `internal/pqc` |
+| First boot: Incus, edge, Tailscale, kit, first tenant, verify, PQC checks | `internal/firstboot`, `internal/pqc` |
 | Opt-in updates with snapshot and rollback | `internal/update`, `internal/kernel`, `internal/tools` |
 | Live ISO and build scripts | `iso/`, `scripts/` |
 

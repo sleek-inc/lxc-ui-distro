@@ -36,7 +36,7 @@ is asked again.
 | Field | Required | Default | Notes |
 |---|---|---|---|
 | `console.hostname` | yes | | Lowercase DNS name in a Cloudflare zone, with no record yet. |
-| `console.admin_email` | yes | | First admin, allowed through Cloudflare Access. |
+| `console.admin_email` | yes | | Allowed through Cloudflare Access, and made the console's first tenant at first boot. Needs a letter or digit before the `@`: LXC UI names the project after it. Add more people later with `lxc-uictl tenant add`. |
 | `console.cloudflare_token` | yes | | Secret. Used once at first boot; wiped from CIDATA after it is sealed. |
 | `hostname` | yes | | Machine hostname, one RFC 1123 label. |
 | `admin.user` | yes | | `^[a-z][a-z0-9_-]{0,31}$`; not `root`, `lxcui`, `cloudflared` or a package account. No password key is accepted. |

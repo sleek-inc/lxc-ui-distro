@@ -122,6 +122,7 @@ func (f *FirstBoot) Run(ctx context.Context) error {
 		{"edge", f.stepEdge},
 		{"tailscale", f.stepTailscale},
 		{"kit", f.stepKit},
+		{"tenant", f.stepTenant},
 		{"verify", f.stepVerify},
 		{"cleanup", f.stepCleanup},
 	}
@@ -136,6 +137,8 @@ func (f *FirstBoot) Run(ctx context.Context) error {
 	f.logf("  2. In the Tailscale admin console, make sure key expiry is disabled for %s,", f.cfg.Hostname)
 	f.logf("     or SSH over the tailnet stops when the node key expires.")
 	f.logf("  3. Log in as %s over SSH with your ssh-mldsa44-ed25519 key.", f.cfg.AdminUser)
+	f.logf("  4. %s is the console's first tenant. Add others with /lxc-tenant-add in Claude Code,", f.cfg.AdminEmail)
+	f.logf("     then allow each new email in the Access policy in Cloudflare Zero Trust.")
 	return nil
 }
 
@@ -325,6 +328,14 @@ func (f *FirstBoot) stepKit(ctx context.Context) error {
 		return err
 	}
 	return f.uictl(ctx, "setup", "kit")
+}
+
+// stepTenant makes the first admin's email the console's first tenant, so the
+// console answers it at first login instead of 403. edge apply already put
+// that email in the Access policy. tenant add is idempotent: when the email
+// already maps to its project, a second run changes nothing.
+func (f *FirstBoot) stepTenant(ctx context.Context) error {
+	return f.uictl(ctx, "tenant", "add", f.cfg.AdminEmail)
 }
 
 func (f *FirstBoot) stepVerify(ctx context.Context) error {

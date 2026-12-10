@@ -226,3 +226,17 @@ func TestFieldReservedNames(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestAdminEmailNeedsAProjectName(t *testing.T) {
+	f, _ := answers.Lookup("console.admin_email")
+	for _, bad := range []string{"._@example.com", "+-%@example.com"} {
+		if Field(&answers.Value{Field: f, Text: bad}) == nil {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+	for _, good := range []string{"ops@example.com", "First.Last+lab@example.com", "_9@example.com"} {
+		if err := Field(&answers.Value{Field: f, Text: good}); err != nil {
+			t.Errorf("%s: %v", good, err)
+		}
+	}
+}
