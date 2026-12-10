@@ -8,6 +8,7 @@
 package update
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -192,6 +193,10 @@ func (u *Updater) apply(ctx context.Context) (kernel bool, err error) {
 			args = append(args, "--ignore", strings.Join(held, ","))
 			u.logf("  arch       holding back %s (switched off)", strings.Join(held, ", "))
 		}
+		before, err := u.sh(ctx, "pacman", "-Q")
+		if err != nil {
+			return false, err
+		}
 		if _, err := u.sh(ctx, "pacman", args...); err != nil {
 			return false, err
 		}
@@ -209,6 +214,20 @@ func (u *Updater) apply(ctx context.Context) (kernel bool, err error) {
 		}
 		if kernel, err = u.Kernel(ctx); err != nil {
 			return false, fmt.Errorf("kernel: %w", err)
+		}
+		// A running incusd keeps the libraries it started with (sqlite,
+		// cowsql, raft), so verify would pass on the old ones. Restart it
+		// when packages changed, so verify proves the new ones load, and
+		// an Incus that crashed on a broken pair comes back once fixed.
+		after, err := u.sh(ctx, "pacman", "-Q")
+		if err != nil {
+			return kernel, err
+		}
+		if !bytes.Equal(after, before) {
+			if _, err := u.sh(ctx, "systemctl", "restart", "incus.service"); err != nil {
+				return kernel, fmt.Errorf("incus restart after package update: %w", err)
+			}
+			u.logf("  arch       packages changed; incus restarted")
 		}
 	} else if !u.on("arch") {
 		for _, sw := range []string{"tailscale", "cloudflared"} {

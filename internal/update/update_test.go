@@ -72,6 +72,9 @@ func TestRunArchHoldsSwitchedOffPackages(t *testing.T) {
 	if strings.Contains(all, "undochange") || strings.Contains(all, "reboot") {
 		t.Error("rolled back or rebooted on success")
 	}
+	if strings.Contains(all, "systemctl restart incus.service") {
+		t.Error("restarted incus although no package changed")
+	}
 }
 
 func TestFailureRollsBackAndPauses(t *testing.T) {
@@ -376,14 +379,31 @@ func TestKnownBreakageWithFix(t *testing.T) {
 				t.Error("fix before pacman -Syu")
 			}
 			order = append(order, "fix "+h.Fix)
+			rec.Outputs["pacman -Q"] = "cowsql 1.15.9-1.1\nsqlite 3.55.0-1\n"
 			return nil
 		},
 	}
+	rec.Outputs["pacman -Q"] = "cowsql 1.15.9-1\nsqlite 3.54.1-1\n"
 	if err := u.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Join(order, ",") != "fix "+pkgcheck.FixCowsql+",kernel" {
 		t.Fatalf("order %v", order)
+	}
+	// Incus restarts on the new libraries before verify checks it.
+	all := strings.Join(rec.Lines(), "\n")
+	restart, verify := strings.Index(all, "systemctl restart incus.service"), strings.Index(all, "lxc-uictl verify")
+	if restart < 0 || verify < restart {
+		t.Fatalf("want incus restarted before verify:\n%s", all)
+	}
+	// An Incus that will not start on them fails the run, which rolls back.
+	root = system(t, []string{"arch"}, "never")
+	rec3 := recorder()
+	rec3.Errors["systemctl restart incus.service"] = errors.New("exit status 1")
+	u3 := &Updater{R: rec3, Root: root, Kernel: noKernel, Hazards: u.Hazards,
+		Fix: func(context.Context, pkgcheck.Hazard) error { rec3.Outputs["pacman -Q"] = "changed\n"; return nil }}
+	if err := u3.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "incus restart") || u3.Paused() == "" {
+		t.Fatalf("got %v, paused %q", err, u3.Paused())
 	}
 	// A failed fix fails the run, which rolls back.
 	root = system(t, []string{"arch"}, "never")

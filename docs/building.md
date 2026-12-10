@@ -136,6 +136,10 @@ Arch, the distro ships a fixed build of that one package with its release:
   the release line and its sum, then `pacman -U` it right after the Arch
   packages. A breakage without a `Fix` still stops the install before the
   disk and holds Arch updates.
+- After an Arch run that changed any package, `lxcui-update` restarts
+  `incus.service` before verify, since a running incusd keeps the sqlite and
+  cowsql it started with. Verify then checks the new libraries, and an Incus
+  that already crashed on the broken pair starts again on the fixed one.
 - pacman orders `1.15.9-1 < 1.15.9-1.1 < 1.15.9-2`, so the fixed build stays
   until Arch ships its own next build, which then replaces it in a normal
   update. Remove the `Broken` entry and the packaging folder once Arch's fix
