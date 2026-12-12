@@ -63,9 +63,35 @@ reach a log by accident.
 
 ## Checking a file
 
+On the installer, or any Linux system with `lxcui-install`:
+
 ```sh
 lxcui-install answers -cidata /path/to/dir     # reads dir/user-data
 ```
 
 It prints where each field came from, never a secret, and every problem at
 once.
+
+On the computer you prepare the stick on (Linux, macOS or Windows), use
+`lxcui-check`, published signed with each release. It runs the installer's
+own answer checks: the schema, every field's format, the network fields and
+every SSH key, parsed with your ssh-keygen (OpenSSH 10.6 or newer). With
+`-cloudflare` it also asks Cloudflare, over hybrid post-quantum TLS, whether
+the token can set up the console hostname. Disks, TPM, Secure Boot, mirrors
+and UDP 7844 are checked by the installer on the machine itself.
+
+```sh
+curl -fsSL https://sleek-inc.github.io/lxc-ui-distro/get.sh | bash -s -- --file lxcui-check_darwin_arm64
+./lxcui-check_darwin_arm64 -cloudflare /Volumes/CIDATA/user-data
+```
+
+The names are `lxcui-check_<os>_<arch>`, with `os` one of `linux`, `darwin`,
+`windows` (with `.exe`) and `arch` one of `amd64`, `arm64`.
+
+## After the install
+
+An install from a stick removes the secrets from its `user-data` and writes
+the new system's public SSH host keys beside it: `ssh-host-key.pub` for the
+system's sshd and, when the disk unlocks by passphrase, `ssh-host-key-early-boot.pub`
+for the early-boot sshd. Pin them in your `known_hosts` before the first
+connection, so it is not trust on first use.

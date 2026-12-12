@@ -22,6 +22,12 @@ It needs OpenSSL 3.5 or newer (macOS: `brew install openssl@3`). It checks the c
 
 Write the ISO to a USB stick (`dd` or any imager), or attach it to a VM. Answers come from cloud-init or a `user-data` file on the stick's CIDATA partition; without one the installer asks. See [docs/answers.md](https://github.com/sleek-inc/lxc-ui-distro/blob/main/docs/answers.md).
 
+## Prepare the stick with an agent
+
+`lxcui-check_<os>_<arch>` (Linux, macOS and Windows, amd64 and arm64) checks an answers file on the computer you prepare the stick on, with the installer's own checks, before the machine ever boots. `get.sh --file NAME` downloads one and checks it like the ISO. The LXC UI OS plugin for Claude Code, in the [LXC UI repository](https://github.com/sleek-inc/lxc-ui), uses it to write, flash and check the stick for you.
+
+After an install from a stick, its CIDATA partition holds the new system's public SSH host keys (`ssh-host-key.pub`, and `ssh-host-key-early-boot.pub` for the early-boot unlock), so the first SSH connection can be pinned instead of trusted on first use.
+
 ## What it does
 
 - Every path the system owns uses hybrid ML-KEM key exchange and refuses classical-only peers: TLS (OpenSSL and LXC UI's Go clients), SSH (OpenSSH 10.6p2 or newer with `ssh-mldsa44-ed25519` keys only), the Cloudflare tunnel (QUIC, post-quantum), package mirrors (only those that pass a hybrid handshake).

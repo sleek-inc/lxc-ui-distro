@@ -56,6 +56,7 @@ GitHub Pages, where the opt-in distro tools update fetches it.
 | Step | Code |
 |---|---|
 | Answers from cloud-init, then CIDATA, then the console; one schema | `internal/answers`, [docs/answers.md](docs/answers.md) |
+| Check an answers file on Linux, macOS or Windows before the stick boots | `cmd/lxcui-check` |
 | Validate, fail closed, before any disk is touched | `internal/validate`, `internal/sshkey`, `internal/hw`, `internal/netcheck`, `internal/cloudflare` |
 | Mirrors that pass a hybrid `X25519MLKEM768` handshake | `internal/mirrors`, `internal/pqtls` |
 | Disk rules; GPT, ESP, LUKS2 (argon2id), btrfs subvolumes | `internal/disk` |

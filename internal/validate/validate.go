@@ -91,6 +91,35 @@ type Env struct {
 // Validate checks every answer and the machine. All problems are collected;
 // none stops the others from being checked.
 func Validate(ctx context.Context, set *answers.Set, env Env) *Report {
+	r := Answers(set, env.Keys)
+
+	checkHardware(set, env.HW, r)
+
+	if env.Disk == nil {
+		r.fail("disk", answers.Problem{Field: "disk", Msg: "disk rules not run"})
+	} else if d, err := env.Disk(set.Get("disk"), !set.Unattended); err != nil {
+		r.fail("disk", set.Problem("disk", "%v", err))
+	} else {
+		r.ok("disk", "%s", d)
+	}
+
+	// Network checks only when the offline ones passed: a probe with a
+	// malformed hostname or token tells the user nothing new.
+	if !r.OK() {
+		r.note("network", "skipped until the problems above are fixed")
+		return r
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	online(ctx, set, env, r)
+	return r
+}
+
+// Answers runs the checks that need only the answers and ssh-keygen: the
+// schema, every field's format, the network fields and the SSH keys. It
+// touches neither the machine nor the network, so lxcui-check runs exactly
+// these on a laptop before the stick is ever booted.
+func Answers(set *answers.Set, keys sshkey.Checker) *Report {
 	r := &Report{}
 	for _, p := range set.Problems {
 		r.fail("schema", p)
@@ -126,33 +155,13 @@ func Validate(ctx context.Context, set *answers.Set, env Env) *Report {
 				at = v.ListLines[i]
 			}
 			name := fmt.Sprintf("ssh key %d", i+1)
-			if err := env.Keys.Check(line); err != nil {
+			if err := keys.Check(line); err != nil {
 				r.fail(name, answers.Problem{Field: "admin.ssh_authorized_keys", Source: v.Source, Line: at, Msg: err.Error()})
 				continue
 			}
 			r.Lines = append(r.Lines, Line{OK, name, "parsed type " + sshkey.Type})
 		}
 	}
-
-	checkHardware(set, env.HW, r)
-
-	if env.Disk == nil {
-		r.fail("disk", answers.Problem{Field: "disk", Msg: "disk rules not run"})
-	} else if d, err := env.Disk(set.Get("disk"), !set.Unattended); err != nil {
-		r.fail("disk", set.Problem("disk", "%v", err))
-	} else {
-		r.ok("disk", "%s", d)
-	}
-
-	// Network checks only when the offline ones passed: a probe with a
-	// malformed hostname or token tells the user nothing new.
-	if !r.OK() {
-		r.note("network", "skipped until the problems above are fixed")
-		return r
-	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-	defer cancel()
-	online(ctx, set, env, r)
 	return r
 }
 

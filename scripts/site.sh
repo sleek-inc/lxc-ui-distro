@@ -22,8 +22,9 @@ shift
 for part in "$@"; do
 	case "${part}" in
 	kernel) required_re='^linux-lxcui-.*\.pkg\.tar\.zst$' ;;
-	# A release keeps lxcui-install and any fixed packages it ships.
-	releases) required_re='^(lxcui-install_linux_amd64|[a-z0-9][a-z0-9+_.-]*-x86_64\.pkg\.tar\.zst)$' ;;
+	# A release keeps lxcui-install, the answers checker for each computer
+	# and any fixed packages it ships.
+	releases) required_re='^(lxcui-install_linux_amd64|lxcui-check_(linux|darwin|windows)_(amd64|arm64)(\.exe)?|[a-z0-9][a-z0-9+_.-]*-x86_64\.pkg\.tar\.zst)$' ;;
 	*) echo "site: unknown part ${part}" >&2; exit 2 ;;
 	esac
 	code="$(curl -sS -o "${RUNNER_TEMP:-/tmp}/latest" -w '%{http_code}' "${SITE}/${part}/latest")"

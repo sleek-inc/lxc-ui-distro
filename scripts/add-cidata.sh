@@ -24,7 +24,8 @@ without one, the installer asks at the console.
 
 user-data.example shows every field. After the install the installer removes
 the Cloudflare token, the Tailscale key and the disk passphrase from
-user-data.
+user-data, and writes the new system's public SSH host keys here
+(ssh-host-key.pub), so you can pin them before you first connect.
 TXT
 mcopy -i "${img}" "${tmp}/README.txt" ::README.txt
 mcopy -i "${img}" "${here}/examples/user-data" ::user-data.example

@@ -27,6 +27,12 @@
 # github.com/sleek-inc/lxc-ui-distro.
 #
 #   bash verify-iso.sh --keyring     checks only the published keyring
+#
+# --file NAME fetches another file of the latest release from GitHub Pages
+# into the current folder, such as lxcui-check_darwin_arm64 (the answers
+# checker), and checks it the same way:
+#
+#   curl -fsSL https://sleek-inc.github.io/lxc-ui-distro/get.sh | bash -s -- --file lxcui-check_linux_amd64
 set -euo pipefail
 
 # Everything runs inside main, called on the last line, so a copy of this
@@ -122,8 +128,14 @@ main() {
 
 	# 3. The manifest, signed by a release key the keyring lists. With no ISO
 	# named, fetch the latest release first: its manifest into the work folder,
-	# its ISO into this one unless it is already here.
+	# its ISO (or the --file named) into this one unless it is already here.
 	iso="${1:-}"
+	want_file=""
+	if [[ "${iso}" == "--file" ]]; then
+		want_file="${2:-}"
+		[[ "${want_file}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "${want_file}" != SHA256SUMS* ]] || die "--file needs the name of a file in the release, such as lxcui-check_linux_amd64"
+		iso=""
+	fi
 	if [[ -z "${iso}" ]]; then
 		if [[ -n "${LXCUI_VERIFY_RELEASE_DIR:-}" ]]; then
 			tag="$(tr -d '[:space:]' <"${LXCUI_VERIFY_RELEASE_DIR}/latest")"
@@ -132,6 +144,7 @@ main() {
 		fi
 		[[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "the latest release is named ${tag:-nothing}, which is not a version"
 		echo "latest    ${tag}"
+		latest="${tag}"
 		dir="${work}"
 		for f in SHA256SUMS SHA256SUMS.mldsa87.sig SHA256SUMS.ed25519.sig; do
 			if [[ -n "${LXCUI_VERIFY_RELEASE_DIR:-}" ]]; then
@@ -141,7 +154,17 @@ main() {
 			fi
 		done
 		iso="lxcui-${tag}-x86_64.iso"
-		if [[ -f "${iso}" ]]; then
+		if [[ -n "${want_file}" ]]; then
+			# Into the work folder: it reaches this folder only once checked.
+			iso="${work}/fetched/${want_file}"
+			mkdir -p "${work}/fetched"
+			if [[ -n "${LXCUI_VERIFY_RELEASE_DIR:-}" ]]; then
+				cp "${LXCUI_VERIFY_RELEASE_DIR}/${tag}/${want_file}" "${iso}" 2>/dev/null || die "the release has no ${want_file}"
+			else
+				echo "download  ${RELEASES_URL}/${tag}/${want_file}"
+				curl -fsS --proto =https --tlsv1.3 -o "${iso}" "${RELEASES_URL}/${tag}/${want_file}" || die "could not download ${RELEASES_URL}/${tag}/${want_file}"
+			fi
+		elif [[ -f "${iso}" ]]; then
 			echo "found     ${iso} in this folder; not downloading it again"
 		elif [[ -n "${LXCUI_VERIFY_RELEASE_DIR:-}" ]]; then
 			cp "${LXCUI_VERIFY_RELEASE_DIR}/${tag}/${iso}" "${iso}"
@@ -179,10 +202,15 @@ main() {
 	[[ -n "${signer}" ]] || die "SHA256SUMS is not signed (ML-DSA-87 and Ed25519) by any release key in keyring serial ${serial}"
 	echo "manifest  signed by release key ${signer}, both signatures verified"
 
-	# 4. The release line names the version in the ISO's name, so an older
-	# signed manifest cannot pass for a newer release.
-	version="$(printf '%s\n' "${name}" | sed -n 's/^lxcui-\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)-x86_64\.iso$/\1/p')"
-	[[ -n "${version}" ]] || die "${name} is not named like a release ISO (lxcui-vX.Y.Z-x86_64.iso)"
+	# 4. The release line names the version in the ISO's name (or the latest
+	# release's, for --file), so an older signed manifest cannot pass for a
+	# newer release.
+	if [[ -n "${want_file}" ]]; then
+		version="${latest}"
+	else
+		version="$(printf '%s\n' "${name}" | sed -n 's/^lxcui-\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)-x86_64\.iso$/\1/p')"
+		[[ -n "${version}" ]] || die "${name} is not named like a release ISO (lxcui-vX.Y.Z-x86_64.iso)"
+	fi
 	want="$(printf '%s\n' "${version}" | sha256)"
 	grep -qx "${want}  release" "${dir}/SHA256SUMS" || die "SHA256SUMS is not the manifest of ${version}"
 	echo "release   ${version}"
@@ -192,6 +220,10 @@ main() {
 	[[ -n "${listed}" ]] || die "SHA256SUMS does not list ${name}"
 	echo "hashing   ${name} ..."
 	[[ "$(sha256 "${iso}")" == "${listed}" ]] || die "${name} does not match SHA256SUMS: do not use it. If a download was cut off, delete ${name} and run this again"
+	if [[ -n "${want_file}" ]]; then
+		mv -f "${iso}" "./${name}"
+		chmod 0755 "./${name}"
+	fi
 	echo "OK: ${name} is release ${version}, signed by release key ${signer}, listed in keyring ${serial} under root ${ROOT_FP}"
 }
 

@@ -123,6 +123,30 @@ expect fail "a latest file that does not name a version" inside "${t}/get2" env 
 echo v0.1.0 >"${t}/strangersite/latest"
 cp "${t}/stranger"/* "${t}/strangersite/v0.1.0/"
 expect fail "a site whose manifest no listed key signed" inside "${t}/get3" env LXCUI_VERIFY_RELEASE_DIR="${t}/strangersite" bash "${v}"
+
+# --file: another file of the latest release, listed in its manifest.
+mkdir -p "${t}/fsite/v0.1.0" "${t}/fget" "${t}/fbad" "${t}/fbadsite/v0.1.0" "${t}/fnone"
+echo v0.1.0 >"${t}/fsite/latest"
+cp "${t}/good/lxcui-v0.1.0-x86_64.iso" "${t}/fsite/v0.1.0/"
+printf '#!/bin/sh\necho checker\n' >"${t}/fsite/v0.1.0/lxcui-check_linux_amd64"
+{
+	(cd "${t}/fsite/v0.1.0" && sha256sum lxcui-v0.1.0-x86_64.iso lxcui-check_linux_amd64)
+	printf '%s  release\n' "$(printf '%s\n' v0.1.0 | sha256sum | cut -c1-64)"
+} >"${t}/fsite/v0.1.0/SHA256SUMS"
+sign "${t}/rel/m.pem" "${t}/fsite/v0.1.0/SHA256SUMS" "${t}/fsite/v0.1.0/SHA256SUMS.mldsa87.sig" sleek-inc/release/v1
+sign "${t}/rel/e.pem" "${t}/fsite/v0.1.0/SHA256SUMS" "${t}/fsite/v0.1.0/SHA256SUMS.ed25519.sig"
+export LXCUI_VERIFY_RELEASE_DIR="${t}/fsite"
+expect ok "--file fetches a listed file of the latest release and verifies it" inside "${t}/fget" bash "${v}" --file lxcui-check_linux_amd64
+expect ok "the fetched file is in the folder, executable" test -x "${t}/fget/lxcui-check_linux_amd64"
+expect ok "and is the published one" same "${t}/fget/lxcui-check_linux_amd64" "${t}/fsite/v0.1.0/lxcui-check_linux_amd64"
+expect fail "--file of a file the release does not have" inside "${t}/fnone" bash "${v}" --file lxcui-check_plan9_amd64
+expect fail "--file with a path in the name" inside "${t}/fnone" bash "${v}" --file ../SHA256SUMS
+expect fail "and nothing reached the folder" test -n "$(ls -A "${t}/fnone")"
+cp "${t}/fsite/v0.1.0"/* "${t}/fbadsite/v0.1.0/"
+echo v0.1.0 >"${t}/fbadsite/latest"
+printf 'x' >>"${t}/fbadsite/v0.1.0/lxcui-check_linux_amd64"
+expect fail "--file of a changed file" inside "${t}/fbad" env LXCUI_VERIFY_RELEASE_DIR="${t}/fbadsite" bash "${v}" --file lxcui-check_linux_amd64
+expect fail "leaves no file behind" test -e "${t}/fbad/lxcui-check_linux_amd64"
 unset LXCUI_VERIFY_RELEASE_DIR
 
 unset LXCUI_VERIFY_TEST_ROOT LXCUI_VERIFY_TEST_FP LXCUI_VERIFY_KEYRING_DIR

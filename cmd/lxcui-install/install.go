@@ -302,10 +302,16 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 	// exists.
 	cidataFile := filepath.Join(*cidata, "user-data")
 	if _, err := os.Stat(cidataFile); err == nil {
-		if err := blankCIDATA(ctx, cidataFile); err != nil {
+		keysErr, err := blankCIDATA(ctx, cidataFile, *target)
+		if err != nil {
 			fmt.Fprintf(stderr, "warning: could not remove the secrets from %s: %v. Delete that file now.\n", cidataFile, err)
 		} else {
 			fmt.Fprintf(stdout, "  ok    secrets removed from %s\n", cidataFile)
+		}
+		if keysErr != nil {
+			fmt.Fprintf(stderr, "warning: could not copy the SSH host keys to CIDATA: %v\n", keysErr)
+		} else if err == nil {
+			fmt.Fprintln(stdout, "  ok    SSH host public keys copied to CIDATA, to pin before the first SSH connection")
 		}
 	} else if s.set.Unattended {
 		fmt.Fprintln(stdout, "  note  the answers came from cloud-init metadata, which this machine cannot wipe:")
@@ -415,19 +421,21 @@ func (s *session) confirm(ctx context.Context, c *disk.Candidate, stdout io.Writ
 	return nil
 }
 
-// blankCIDATA remounts the CIDATA filesystem writable and removes the
-// secrets from the answers file.
-func blankCIDATA(ctx context.Context, path string) error {
+// blankCIDATA remounts the CIDATA filesystem writable, removes the
+// secrets from its user-data and copies the new system's public SSH host
+// keys beside it. The second error is the host keys'.
+func blankCIDATA(ctx context.Context, path, target string) (keysErr, err error) {
 	ex := run.Exec{}
 	if _, err := ex.Run(ctx, run.Cmd{Name: "mount", Args: []string{"-o", "remount,rw", answers.CIDATAMount}}); err != nil {
-		return err
+		return err, err
 	}
 	defer ex.Run(ctx, run.Cmd{Name: "mount", Args: []string{"-o", "remount,ro", answers.CIDATAMount}}) //nolint:errcheck
-	if err := install.BlankSecrets(path); err != nil {
-		return err
+	err = install.BlankSecrets(path)
+	keysErr = install.CopyHostKeys(target, filepath.Dir(path))
+	if _, serr := ex.Run(ctx, run.Cmd{Name: "sync"}); err == nil {
+		err = serr
 	}
-	_, err := ex.Run(ctx, run.Cmd{Name: "sync"})
-	return err
+	return keysErr, err
 }
 
 // liveNetwork gives the live system the answers' static network, so the

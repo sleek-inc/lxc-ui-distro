@@ -89,6 +89,26 @@ jobs:
             [[ -f "${RUNNER_TEMP}/out/${f}" ]] || { echo "pkgcheck names ${f}, which packaging/ did not build" >&2; exit 1; }
           done
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          cache: false
+
+      # The answers checker, for the computer the stick is prepared on.
+      - name: Build lxcui-check
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            os="${t%/*}" arch="${t#*/}" ext=""
+            [[ "${os}" != windows ]] || ext=.exe
+            GOOS="${os}" GOARCH="${arch}" CGO_ENABLED=0 go build -trimpath -buildvcs=false \
+              -ldflags "-s -w -X main.version=${TAG}" \
+              -o "${RUNNER_TEMP}/out/lxcui-check_${os}_${arch}${ext}" ./cmd/lxcui-check
+          done
+          [[ "$("${RUNNER_TEMP}/out/lxcui-check_linux_amd64" -version)" == "${TAG}" ]] || { echo "lxcui-check does not report ${TAG}" >&2; exit 1; }
+
       - name: Manifest
         env:
           TAG: ${{ steps.version.outputs.tag }}
@@ -99,15 +119,10 @@ jobs:
           ls -l
           [[ "$(./lxcui-install_linux_amd64 version)" == "${TAG}" ]] || { echo "lxcui-install does not report ${TAG}" >&2; exit 1; }
           {
-            sha256sum "lxcui-${TAG}-x86_64.iso" lxcui-install_linux_amd64 ./*.pkg.tar.zst | sed 's#  \./#  #'
+            sha256sum "lxcui-${TAG}-x86_64.iso" lxcui-install_linux_amd64 ./lxcui-check_* ./*.pkg.tar.zst | sed 's#  \./#  #'
             printf '%s  release\n' "$(printf '%s\n' "${TAG}" | sha256sum | cut -c1-64)"
           } | sort -k2 >SHA256SUMS
           cat SHA256SUMS
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: "1.27"
-          cache: false
 
       - name: Sign
         env:
@@ -128,6 +143,7 @@ jobs:
           set -euo pipefail
           pkgs=()
           for f in "${RUNNER_TEMP}"/out/*.pkg.tar.zst; do pkgs+=("$(basename "${f}")"); done
+          for f in "${RUNNER_TEMP}"/out/lxcui-check_*; do pkgs+=("$(basename "${f}")"); done
           go run ./scripts/sitecheck "${RUNNER_TEMP}/out" "${TAG}" "lxcui-${TAG}-x86_64.iso" lxcui-install_linux_amd64 "${pkgs[@]}"
 
       - name: Site
@@ -137,10 +153,10 @@ jobs:
           set -euo pipefail
           dir="${RUNNER_TEMP}/site/releases/${TAG}"
           mkdir -p "${dir}"
-          cp "${RUNNER_TEMP}"/out/{lxcui-install_linux_amd64,SHA256SUMS,SHA256SUMS.mldsa87.sig,SHA256SUMS.ed25519.sig} "${RUNNER_TEMP}"/out/*.pkg.tar.zst "${dir}/"
+          cp "${RUNNER_TEMP}"/out/{lxcui-install_linux_amd64,SHA256SUMS,SHA256SUMS.mldsa87.sig,SHA256SUMS.ed25519.sig} "${RUNNER_TEMP}"/out/lxcui-check_* "${RUNNER_TEMP}"/out/*.pkg.tar.zst "${dir}/"
           printf '%s\n' "${TAG}" >"${RUNNER_TEMP}/site/releases/latest"
           pkgs=()
-          for f in "${dir}"/*.pkg.tar.zst; do pkgs+=("$(basename "${f}")"); done
+          for f in "${dir}"/*.pkg.tar.zst "${dir}"/lxcui-check_*; do pkgs+=("$(basename "${f}")"); done
           go run ./scripts/sitecheck "${dir}" "${TAG}" lxcui-install_linux_amd64 "${pkgs[@]}"
           scripts/site.sh "${RUNNER_TEMP}/site" kernel
           find "${RUNNER_TEMP}/site" -type f | sort
@@ -193,6 +209,6 @@ jobs:
           cd "${RUNNER_TEMP}/out"
           gh release create "${TAG}" --repo "${GITHUB_REPOSITORY}" --target "${GITHUB_SHA}" \
             --title "${TAG}" --notes-file "${RUNNER_TEMP}/notes.md" \
-            "lxcui-${TAG}-x86_64.iso" lxcui-install_linux_amd64 ./*.pkg.tar.zst \
+            "lxcui-${TAG}-x86_64.iso" lxcui-install_linux_amd64 ./lxcui-check_* ./*.pkg.tar.zst \
             SHA256SUMS SHA256SUMS.mldsa87.sig SHA256SUMS.ed25519.sig \
             "${GITHUB_WORKSPACE}/scripts/verify-iso.sh"
